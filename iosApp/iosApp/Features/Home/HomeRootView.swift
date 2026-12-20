@@ -8,16 +8,19 @@ struct HomeRootView: View {
     @EnvironmentObject private var academicWidgets: AcademicWidgetOpenController
     @Environment(\.scenePhase) private var scenePhase
     @State private var bottomNavigationHeight: CGFloat?
+    private let fromOnboarding: Bool
     private let onSessionExpired: () -> Void
 
     init(
         authRuntime: IosAuthRuntime,
+        fromOnboarding: Bool = false,
         onLogout: @escaping () -> Void,
         onSessionExpired: @escaping () -> Void
     ) {
         _coordinator = StateObject(
             wrappedValue: HomeCoordinator(authRuntime: authRuntime, onLogout: onLogout)
         )
+        self.fromOnboarding = fromOnboarding
         self.onSessionExpired = onSessionExpired
     }
 
@@ -36,9 +39,6 @@ struct HomeRootView: View {
             academicWidgets.attach { coordinator.openWidgetTab($0) }
             coordinator.start()
             if NSClassFromString("XCTestCase") == nil { ContextualSetup.recordLaunch() }
-            if coordinator.contextualSetup.isSecondLaunch {
-                coordinator.contextualSetup.offer(.appLock, configured: appLock.store.isEnabled())
-            }
             academicWidgets.consumeIfPossible(isAuthenticated: true, appLock: appLock)
             coordinator.onForeground()
         }
@@ -68,12 +68,12 @@ struct HomeRootView: View {
     private var homeContent: some View {
         switch coordinator.bootstrapPhase {
         case .loading:
-            KlasLoadingView(message: "불러오는 중")
+            initialLoading
         case .ready:
             if let holder = coordinator.homeHolder {
-                HomeView(holder: holder, coordinator: coordinator)
+                HomeView(holder: holder, coordinator: coordinator, fromOnboarding: fromOnboarding)
             } else {
-                KlasLoadingView(message: "불러오는 중")
+                initialLoading
             }
         case .emptyTerms:
             LinkView(
@@ -88,6 +88,11 @@ struct HomeRootView: View {
                 coordinator.reloadHome()
             })
         }
+    }
+
+    @ViewBuilder
+    private var initialLoading: some View {
+        HomeEntryLoadingView(fromOnboarding: fromOnboarding)
     }
 
     @ViewBuilder
@@ -148,6 +153,31 @@ struct HomeRootView: View {
             )
         case .settings:
             SettingsView(coordinator: coordinator, appLock: appLock)
+        }
+    }
+}
+
+struct HomeEntryLoadingView: View {
+    let fromOnboarding: Bool
+
+    var body: some View {
+        if fromOnboarding {
+            ZStack {
+                KlasTheme.background.ignoresSafeArea()
+                FunnelGlow()
+                VStack(spacing: 24) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 80))
+                        .foregroundStyle(KlasTheme.primary)
+                    Text("모든 준비가 끝났어요").font(.title3.bold())
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("홈 피드를 불러오고 있어요").font(.footnote)
+                    }.foregroundStyle(KlasTheme.onSurfaceVariant)
+                }.foregroundStyle(KlasTheme.onBackground)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            LaunchSplashView(playEntrance: false)
         }
     }
 }

@@ -136,12 +136,11 @@ final class AppLockController: ObservableObject {
             completion(true)
             return
         }
-        presentPasswordSetup { [self] success in
-            guard success else { completion(false); return }
-            store.setEnabled(enabled: true)
-            store.isUnlocked = true
-            completion(store.isEnabled() && store.hasPassword())
+        guard !store.isEnabled() else {
+            completion(false)
+            return
         }
+        present(.set, disabling: false, completion: completion)
     }
 
     func presentVerifyToDisable(completion: @escaping (Bool) -> Void) {

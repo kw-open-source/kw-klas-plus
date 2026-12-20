@@ -198,6 +198,6 @@ struct SettingsLockSuggestion: View {
                 .onAppear { setup.displayed(.appLock) }
             }
         }
-        .onAppear { setup.offer(.appLock, configured: appLock.store.isEnabled(), replaceCurrent: true) }
+
     }
 }

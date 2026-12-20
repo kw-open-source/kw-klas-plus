@@ -6,7 +6,7 @@ import UIKit
 
 @MainActor
 final class ContextualSetupTests: XCTestCase {
-    func testCompletionAutomaticallyFinishesAfterTwoSeconds() async {
+    func testCompletionAutomaticallyFinishesOnce() async {
         let name = "completion.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
@@ -15,9 +15,8 @@ final class ContextualSetupTests: XCTestCase {
         var state = LoginUiState(onboardingVisible: false, studentId: "", password: "", agreementAccepted: true)
         state.step = .complete
         let finished = expectation(description: "완료 안내 후 자동 홈 진입")
-        let started = Date()
+        finished.assertForOverFulfill = true
         let view = LoginFunnelView(state: .constant(state), onContinue: {}, onBack: {}, onSaveLibrary: {}, onSkipLibrary: {}, onOpenURL: { _ in }, onFinish: {
-            XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 1.8)
             finished.fulfill()
         }, onStudentIdChange: { _ in }).environmentObject(lock)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))

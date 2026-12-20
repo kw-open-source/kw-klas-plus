@@ -314,11 +314,6 @@ final class HomeCoordinator: ObservableObject {
                 guard let self, let holder, self.homeHolder === holder,
                       self.deadlineInjectionVersion == version, holder.navigationGeneration == navigation,
                       self.currentTab == "feed", self.yearHakgi == term else { return }
-                if status == "READY" {
-                    IosReminderRuntime.shared.readConsentState { [weak self] state in
-                        self?.contextualSetup.offer(.notifications, configured: state?.enabled == true)
-                    }
-                }
                 if status == "SESSION_EXPIRED" {
                     self.bootstrapPhase = .sessionExpired
                     return

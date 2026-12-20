@@ -4,6 +4,7 @@ import UIKit
 
 struct DeadlineNotificationSettingsView: View {
     let attempt: Int64
+    var initiallyCompleted = false
     var onCompleted: (() -> Void)? = nil
     var onHeightChange: ((CGFloat) -> Void)? = nil
     var showsCompletion = true
@@ -18,7 +19,7 @@ struct DeadlineNotificationSettingsView: View {
     var body: some View {
         DeadlineNotificationSheetLayout(showsActions: !checking, onHeightChange: onHeightChange) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(completed ? "알림 설정 완료!" : "곧 마감되는 할 일 알림 켜기").font(.title2.bold())
+                if !checking { Text(completed ? "알림 설정 완료!" : "곧 마감되는 할 일 알림 켜기").font(.title2.bold()) }
                 if checking {
                     ProgressView()
                     Text("알림 설정을 확인하고 있어요.").font(.footnote)
@@ -51,6 +52,7 @@ struct DeadlineNotificationSettingsView: View {
         }
         .interactiveDismissDisabled(busy || checking)
         .onAppear {
+            if initiallyCompleted { completed = true; checking = false; return }
             guard !completed else { checking = false; return }
             AcademicReminderHost.shared.permission(kind: "deadline") { permission in
                 if permission == "authorized" || permission == "provisional" { complete() }
@@ -78,7 +80,7 @@ struct DeadlineNotificationSettingsView: View {
             checking = false
             switch status {
             case "COMPLETED":
-                withAnimation { completed = true }
+                completed = true
                 AcademicReminderHost.shared.scheduleRefresh()
                 onCompleted?()
                 if !showsCompletion { dismiss() }

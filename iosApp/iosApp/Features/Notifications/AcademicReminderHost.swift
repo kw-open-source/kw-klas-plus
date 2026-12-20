@@ -27,15 +27,19 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
     func install() {
         guard !installed else { return }
         installed = true
-        center.delegate = self
         center.getPendingNotificationRequests { requests in
             self.center.removePendingNotificationRequests(withIdentifiers: requests.filter {
                 $0.identifier.hasPrefix(self.namespace) && $0.trigger != nil
             }.map(\.identifier))
         }
         IosReminderRuntime.shared.install(host: self, dependencies: IosSharedDependencies.companion.create(defaults: .standard, secureStore: nil, cookieStore: nil), tokenEncryptor: IosRsaLoginTokenEncryptor())
+    }
+
+    func registerLaunchHandlers() {
+        center.delegate = self
         BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.taskId, using: .main) { task in
             guard let refresh = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
+            self.install()
             self.scheduleRefresh()
             var completed = false
             let run = IosReminderRuntime.shared.refresh { result in
@@ -57,6 +61,7 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
         }
     }
     func foreground() {
+        guard installed else { return }
         IosReminderRuntime.shared.foreground()
         scheduleRefresh()
     }
@@ -120,6 +125,7 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskId)
     }
     func scheduleRefresh() {
+        guard installed else { return }
         if DemoSession.shared.active { return }
         refreshScheduleVersion += 1
         let version = refreshScheduleVersion
@@ -334,7 +340,7 @@ final class KlasDeadlineDebug: NSObject {
 
 final class ReminderAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        AcademicReminderHost.shared.install()
+        AcademicReminderHost.shared.registerLaunchHandlers()
         return true
     }
     func applicationDidBecomeActive(_ application: UIApplication) { AcademicReminderHost.shared.foreground() }

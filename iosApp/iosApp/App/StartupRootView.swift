@@ -1,14 +1,19 @@
 import Shared
 import SwiftUI
+import UIKit
 
 struct StartupRootView: View {
+    @Binding var splashVisible: Bool
+    @State private var supportSummary: String?
     @StateObject private var controller: AuthSessionController
     @StateObject private var appLock: AppLockController
     @StateObject private var libraryQr: LibraryQrController
     @StateObject private var academicWidgets = AcademicWidgetOpenController()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    init() {
+    init(splashVisible: Binding<Bool>) {
+        _splashVisible = splashVisible
         let auth = AuthSessionController()
         let lock = AppLockController(store: auth.authRuntime.dependencies.appLockStore)
         _controller = StateObject(wrappedValue: auth)
@@ -29,31 +34,37 @@ struct StartupRootView: View {
         )
     }
 
+    private var showsStartupSplash: Bool {
+        switch controller.phase {
+        case .checkingNetwork, .bootstrapping, .blocked: true
+        case .authenticating: controller.loginState.step != .authenticating
+        case .needsCredentials, .setup, .authenticated: false
+        }
+    }
+
     var body: some View {
         ZStack {
-            switch controller.phase {
-            case .checkingNetwork, .bootstrapping:
-                LaunchSplashView()
-            case .needsCredentials, .setup:
-                loginFlow
-            case .authenticating:
-                if controller.loginState.step == .authenticating {
-                    loginFlow
-                } else {
-                    AuthenticationLoadingView(message: controller.loadingMessage)
-                }
-            case .blocked:
-                AuthenticationLoadingView(message: controller.loadingMessage)
-            case .authenticated:
+            if controller.phase == .authenticated {
                 HomeRootView(
                     authRuntime: controller.authRuntime,
+                    fromOnboarding: controller.loginState.step == .complete,
                     onLogout: { controller.handleHomeLogout() },
                     onSessionExpired: { controller.handleHomeSessionExpired() }
                 )
                 .environmentObject(academicWidgets)
                 .protectedHomeContent(isHidden: shouldHideHome)
+                .transition(controller.loginState.step == .complete ? .opacity : .identity)
+            } else if !showsStartupSplash {
+                loginFlow.transition(.identity)
             }
         }
+        .background(KlasTheme.background.ignoresSafeArea())
+        .onChange(of: showsStartupSplash) { visible in
+            withAnimation(reduceMotion || controller.phase == .authenticated ? nil : .easeOut(duration: 0.24)) {
+                splashVisible = visible
+            }
+        }
+        .animation(!reduceMotion && controller.loginState.step == .complete ? .easeInOut(duration: 0.24) : nil, value: controller.phase == .authenticated)
         .environmentObject(appLock)
         .environmentObject(libraryQr)
         .libraryQrHost(libraryQr, colorScheme: lockColorScheme)
@@ -66,18 +77,30 @@ struct StartupRootView: View {
         } message: {
             Text(blockedAlertMessage)
         }
+        .alert(LoginFailureNotices.shared.SUPPORT_TITLE, isPresented: Binding(
+            get: { supportSummary != nil },
+            set: { if !$0 { supportSummary = nil } }
+        ), presenting: supportSummary) { summary in
+            Button(LoginFailureNotices.shared.OPEN_EMAIL) {
+                openLoginSupportEmail(summary)
+                dismissLoginFailure()
+            }
+            Button("취소", role: .cancel) { dismissLoginFailure() }
+        } message: { _ in
+            Text(LoginFailureNotices.shared.SUPPORT_MESSAGE)
+        }
         .accessibilityIdentifier(isBlocked ? "auth_alert" : "")
         .fullScreenCover(item: lockCoverMode) { _ in
             LockScreenView(controller: appLock)
                 .preferredColorScheme(lockColorScheme)
         }
-        .onAppear {
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
             controller.setAppActive(scenePhase == .active)
             controller.start()
-            Task { @MainActor in
-                await Task.yield()
-                applyAppLock(for: scenePhase)
-            }
+            if scenePhase == .active { AcademicReminderHost.shared.foreground() }
+            applyAppLock(for: scenePhase)
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { AcademicReminderHost.shared.foreground() }
@@ -118,7 +141,6 @@ struct StartupRootView: View {
             state: $controller.loginState,
             toastMessage: controller.toastMessage,
             onStartClick: { controller.beginFunnelFromOnboarding() },
-            onLoginClick: { controller.submitLogin() },
             onOpenURL: { controller.openLoginURL($0) },
             onFunnelContinue: { controller.continueFunnel() },
             onFunnelBack: { controller.backFunnel() },
@@ -149,7 +171,7 @@ struct StartupRootView: View {
                     isSessionAuthenticated: isSessionAuthenticated,
                     isQrBypassActive: libraryQr.isQrBypassActive,
                     mode: appLock.mode,
-                    allowsOnboardingSetup: controller.phase == .setup && controller.loginState.step == .appLock
+                    allowsOnboardingSetup: controller.phase == .setup && (controller.loginState.step == .appLock || controller.loginState.step == .agreements)
                 )
             },
             set: { proposed in
@@ -186,17 +208,18 @@ struct StartupRootView: View {
 
     private var blockedAlertPresented: Binding<Bool> {
         Binding(
-            get: { isBlocked },
+            get: { supportSummary == nil && (isBlocked || controller.loginFailureNotice != nil) },
             set: { _ in }
         )
     }
 
     private var blockedAlertTitle: String {
+        if let notice = controller.loginFailureNotice { return notice.title }
         guard case .blocked(let reason) = controller.phase else { return "" }
         switch reason {
         case .noNetwork:
             return "네트워크 연결 오류"
-        case .securityActionRequired, .invalidCredentials, .loginFailed:
+        case .loginFailed:
             return "로그인 실패"
         case .storageFailure:
             return "저장 오류"
@@ -204,14 +227,11 @@ struct StartupRootView: View {
     }
 
     private var blockedAlertMessage: String {
+        if let notice = controller.loginFailureNotice { return notice.message }
         guard case .blocked(let reason) = controller.phase else { return "" }
         switch reason {
         case .noNetwork:
             return "네트워크 연결 상태를 확인해주세요."
-        case .securityActionRequired:
-            return "임시 비밀번호 변경이 필요하거나 3회 이상 로그인 실패로 인해 CAPTCHA 입력이 필요해요. 계정 보안을 위해 KLAS 웹사이트에서 먼저 로그인하신 후 다시 시도해 주세요."
-        case .invalidCredentials(let message):
-            return message ?? "학번 또는 비밀번호를 확인한 후 다시 로그인해주세요."
         case .loginFailed:
             return "알 수 없는 오류로 인해 로그인에 실패했어요. 먼저 기기의 네트워크 상태가 불안정한지 확인 후 다시 시도해보세요. 어쩌면 전체적인 서버 장애가 발생했을 수도 있어요. 이 경우 담당자가 빠르게 대응하고 있을거예요."
         case .storageFailure:
@@ -221,15 +241,32 @@ struct StartupRootView: View {
 
     @ViewBuilder
     private var blockedAlertButtons: some View {
-        if case .blocked(let reason) = controller.phase {
+        if let notice = controller.loginFailureNotice {
+            if notice.webAction {
+                Button(LoginFailureNotices.shared.OPEN_KLAS) {
+                    if let url = URL(string: KlasUrls.shared.KLAS_BASE) { controller.openExternal(url) }
+                    dismissLoginFailure()
+                }
+                if isBlocked && notice.diagnosticSummary != nil {
+                    Button("다시 시도") {
+                        controller.loginFailureNotice = nil
+                        controller.handleBlockedAction(.retry)
+                    }
+                } else {
+                    Button("닫기", role: .cancel) { dismissLoginFailure() }
+                }
+            } else {
+                Button("확인") { dismissLoginFailure() }
+            }
+            if let summary = notice.diagnosticSummary {
+                Button(LoginFailureNotices.shared.CONTACT) {
+                    supportSummary = summary
+                }
+            }
+        } else if case .blocked(let reason) = controller.phase {
             switch reason {
             case .noNetwork:
                 Button("확인") { controller.handleBlockedAction(.dismissNoNetwork) }
-            case .securityActionRequired:
-                Button("브라우저 열기") { controller.handleBlockedAction(.openKlasBrowser) }
-                Button("종료") { controller.handleBlockedAction(.exit) }
-            case .invalidCredentials:
-                Button("확인") { controller.handleBlockedAction(.goToLogin) }
             case .loginFailed:
                 Button("다시 시도") { controller.handleBlockedAction(.retry) }
                 Button("서버 상태 확인") { controller.handleBlockedAction(.openStatus) }
@@ -241,6 +278,24 @@ struct StartupRootView: View {
             }
         }
     }
+
+    private func dismissLoginFailure() {
+        supportSummary = nil
+        controller.loginFailureNotice = nil
+        if isBlocked { controller.handleBlockedAction(.goToLogin) }
+    }
+
+    private func openLoginSupportEmail(_ summary: String) {
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = LoginFailureNotices.shared.SUPPORT_EMAIL
+        components.queryItems = [
+            URLQueryItem(name: "subject", value: "KLAS+ 로그인 문의"),
+            URLQueryItem(name: "body", value: summary)
+        ]
+        if let url = components.url { UIApplication.shared.open(url) }
+    }
+
 }
 
 private struct PresentedLinkURL: Identifiable {

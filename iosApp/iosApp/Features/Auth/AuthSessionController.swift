@@ -16,8 +16,6 @@ enum AuthPhase: Equatable {
 
 enum AuthBlockReason: Equatable {
     case noNetwork
-    case securityActionRequired
-    case invalidCredentials(String?)
     case loginFailed
     case storageFailure
 }
@@ -49,6 +47,7 @@ final class AuthSessionController: ObservableObject {
     @Published private(set) var canReturnToOnboarding = false
     @Published var loadingMessage = "로그인 중"
     @Published var toastMessage: String?
+    @Published var loginFailureNotice: LoginFailureNotice?
     /// Android `openWebRoute` → LinkViewActivity 패리티 (학번/비번 찾기,최초 등록)
     @Published var presentedLinkURL: URL?
 
@@ -148,24 +147,28 @@ final class AuthSessionController: ObservableObject {
         }
     }
 
+    private func openDemoHome() {
+        activeCredential = nil
+        WebViewHolder.prepareDemoNetworkRules { [weak self] ready in
+            guard let self, DemoSession.shared.active else { return }
+            if ready { self.phase = .authenticated }
+            else {
+                self.authRuntime.endDemo()
+                self.loginState.error = "데모 환경을 준비하지 못했어요. 다시 시도해 주세요."
+            }
+        }
+    }
+
     func submitLogin() {
         guard !loginState.password.isEmpty else { return }
         if DemoSession.shared.isDemoAccount(accountId: loginState.studentId) {
             let password = loginState.password
-            loginState.password = ""
             guard authRuntime.beginDemo(accountId: loginState.studentId, password: password) else {
                 loginState.error = "학번 또는 비밀번호를 확인해 주세요."
                 return
             }
-            activeCredential = nil
-            WebViewHolder.prepareDemoNetworkRules { [weak self] ready in
-                guard let self, DemoSession.shared.active else { return }
-                if ready { self.phase = .authenticated }
-                else {
-                    self.authRuntime.endDemo()
-                    self.loginState.error = "데모 환경을 준비하지 못했어요. 다시 시도해 주세요."
-                }
-            }
+            loginState.password = ""
+            openDemoHome()
             return
         }
         if loginState.studentId.count != LoginUiState.studentIdLength {
@@ -173,14 +176,13 @@ final class AuthSessionController: ObservableObject {
             return
         }
         guard funnelStatusStore.write("authenticating") else {
-            loginState.error = "로그인 상태를 저장하지 못했습니다. 다시 시도해 주세요."
+            loginFailureNotice = LoginFailureNotices.shared.notice(failure: AuthFailureStorage.shared, returning: false, responseSummary: nil)
             return
         }
         loginState.step = .authenticating
         loginState.error = nil
         let accountId = loginState.studentId
         let plainPassword = loginState.password
-        loginState.password = ""
         authRuntime.prepareCredential(accountId: accountId, plainPassword: plainPassword) { [weak self] result in
             Task { @MainActor in
                 self?.handlePrepareResult(result)
@@ -197,6 +199,8 @@ final class AuthSessionController: ObservableObject {
         switch loginState.step {
         case .studentId:
             guard loginState.studentId.count == LoginUiState.studentIdLength else { return }
+            loginState.privacyAccepted = true
+            loginState.termsAccepted = true
             loginState.step = .password
         case .password:
             submitLogin()
@@ -224,12 +228,10 @@ final class AuthSessionController: ObservableObject {
 
     func updateStudentId(_ input: String) {
         let next = String(input.filter(\.isNumber).prefix(LoginUiState.studentIdLength))
-        let wasIncomplete = loginState.studentId.count < LoginUiState.studentIdLength
+        let advance = loginState.step == .studentId && loginState.studentId.count < LoginUiState.studentIdLength && next.count == LoginUiState.studentIdLength
         loginState.studentId = next
         loginState.error = nil
-        if wasIncomplete, next.count == LoginUiState.studentIdLength, loginState.step == .studentId {
-            loginState.step = .password
-        }
+        if advance { loginState.step = .password }
     }
 
     func backFunnel() {
@@ -239,7 +241,10 @@ final class AuthSessionController: ObservableObject {
                 canReturnToOnboarding = false
                 loginState.onboardingVisible = true
             }
-        case .password: loginState.step = .studentId
+        case .password:
+            loginState.password = ""
+            loginState.error = nil
+            loginState.step = .studentId
         case .agreements: break
         case .notifications: loginState.step = hasAppLockPassword() ? .library : .appLock
         case .appLock: loginState.step = .agreements
@@ -419,25 +424,17 @@ final class AuthSessionController: ObservableObject {
 
     private func handlePrepareResult(_ result: CredentialPreparationResult) {
         if let success = result as? CredentialPreparationResultSuccess {
-            loginState.password = ""
             activeCredential = success.credential
             beginHttpLogin(credential: success.credential)
             return
         }
         if let failure = result as? CredentialPreparationResultFailure {
-            let message: String
-            if failure.failure is AuthFailureTimeout {
-                message = "요청 시간이 초과되었습니다. 다시 시도해주세요."
-            } else if failure.failure is AuthFailureMalformedResponse {
-                message = "서버 응답을 처리할 수 없습니다."
-            } else if failure.failure is AuthFailureStorage {
-                message = "로그인 정보를 안전하게 저장하지 못했습니다."
-            } else {
-                message = "로그인 정보를 확인하는 중 오류가 발생했습니다."
-            }
             loginState.step = .password
-            loginState.error = message
+            loginState.error = nil
             phase = .needsCredentials
+            if !(failure.failure is AuthFailureUserCancelled) {
+                loginFailureNotice = LoginFailureNotices.shared.notice(failure: failure.failure, returning: false, responseSummary: nil)
+            }
         }
     }
 
@@ -461,25 +458,26 @@ final class AuthSessionController: ObservableObject {
             enterAuthenticated(initialDelayMillis: 0)
             return
         }
-        if funnelStatusStore.read() == "authenticating" {
+        if let action = result as? LoginResultUserActionRequired {
+            presentAuthenticationFailure(action.failure)
+        } else if let failed = result as? LoginResultFailed {
+            presentAuthenticationFailure(failed.failure, responseSummary: failed.diagnosticSummary)
+        }
+    }
+
+    private func presentAuthenticationFailure(_ failure: AuthFailure, responseSummary: String? = nil) {
+        let returning = funnelStatusStore.read() != "authenticating"
+        let notice = LoginFailureNotices.shared.notice(failure: failure, returning: returning, responseSummary: responseSummary)
+        if returning {
+            if notice.credentialMismatch { activeCredential = nil }
+            phase = .blocked(.loginFailed)
+            loginFailureNotice = notice
+        } else {
             loginState.step = .password
-            loginState.password = ""
-            loginState.error = result is LoginResultUserActionRequired
-                ? "KLAS에서 CAPTCHA 또는 임시 비밀번호 변경이 필요해요. 학교 사이트에서 조치를 마친 뒤 다시 시도해 주세요."
-                : "KLAS 인증에 실패했어요. 학번과 비밀번호를 확인해 주세요."
+            loginState.error = notice.credentialMismatch ? notice.message : nil
             phase = .needsCredentials
-            return
-        }
-        if result is LoginResultUserActionRequired {
-            phase = .blocked(.securityActionRequired)
-            return
-        }
-        if let failed = result as? LoginResultFailed {
-            if failed.failure is AuthFailureInvalidCredentials {
-                activeCredential = nil
-                phase = .blocked(.invalidCredentials(nil))
-            } else {
-                phase = .blocked(.loginFailed)
+            if !notice.credentialMismatch && !(failure is AuthFailureUserCancelled) {
+                loginFailureNotice = notice
             }
         }
     }

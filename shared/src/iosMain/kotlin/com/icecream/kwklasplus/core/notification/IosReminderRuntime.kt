@@ -80,6 +80,18 @@ object IosReminderRuntime {
             } catch(cause: Exception) { if(cause is CancellationException)throw cause;done(0,"알림 설정을 시작하지 못했어요.") }
         }
     }
+    fun disableNativeConsent(done: (Boolean) -> Unit) {
+        scope.launch {
+            try {
+                val state = configurationConsent()?.request(false, ReminderSettingsUi { false })
+                done(state?.enabled == false)
+            } catch (cause: Exception) {
+                if (cause is CancellationException) throw cause
+                done(false)
+            }
+        }
+    }
+
     fun readConsentState(done: (DeadlineConsentState?)->Unit) {
         scope.launch { done(runCatching { configurationConsent()?.state() }.getOrNull()) }
     }

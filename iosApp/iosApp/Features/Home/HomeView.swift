@@ -4,6 +4,10 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject var holder: WebViewHolder
     @ObservedObject var coordinator: HomeCoordinator
+    var fromOnboarding = false
+    @State private var enteredHome = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entryReady = false
     @State private var containerTabBarHeight: CGFloat?
 
     var body: some View {
@@ -13,14 +17,21 @@ struct HomeView: View {
             } else {
                 webSurface
             }
-            if coordinator.isPageLoading {
-                KlasLoadingView(message: "불러오는 중")
-            } else if case let .failed(_, category) = holder.navigationState.loadPhase {
+            if !coordinator.isPageLoading, case let .failed(_, category) = holder.navigationState.loadPhase {
                 HomeFailureView(
                     message: HomeCoordinator.pageLoadFailureMessage(for: category),
                     onRetry: { coordinator.reloadCurrentTab() }
                 )
             }
+            if coordinator.isPageLoading || !entryReady {
+                if enteredHome { KlasLoadingView(message: "불러오는 중") }
+                else {
+                    HomeEntryLoadingView(fromOnboarding: fromOnboarding)
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+            }
+
         }
         .webSurfaceTopBackground(dimmedBy: holder)
         .toolbar(.hidden, for: .navigationBar)
@@ -48,6 +59,16 @@ struct HomeView: View {
         .onAppear {
             updateScrollBounce(for: coordinator.currentTab)
         }
+        .task(id: coordinator.isPageLoading) {
+            if coordinator.isPageLoading { return }
+            if !enteredHome {
+                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
+                entryReady = true
+                enteredHome = true
+            }
+        }
         .onChange(of: coordinator.currentTab) { tab in
             updateScrollBounce(for: tab)
         }
@@ -59,11 +80,11 @@ struct HomeView: View {
     }
 
     private var isTabBarHidden: Bool {
-        coordinator.isPageLoading || coordinator.isWebBottomSheetOpen || coordinator.isSearchOverlayOpen
+        coordinator.isPageLoading || !entryReady || coordinator.isWebBottomSheetOpen || coordinator.isSearchOverlayOpen
     }
 
     private var isWebAccessibilityHidden: Bool {
-        coordinator.isPageLoading
+        coordinator.isPageLoading || !entryReady
             || coordinator.showYearHakgiPicker
             || coordinator.showOptionsMenu
             || coordinator.showDatePicker

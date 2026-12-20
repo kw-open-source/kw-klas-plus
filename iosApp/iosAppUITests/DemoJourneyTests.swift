@@ -49,21 +49,17 @@ final class DemoJourneyTests: XCTestCase {
         XCTAssertTrue(studentId.waitForExistence(timeout: timeout))
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["로그인"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.buttons["KLAS 계정으로 시작하기"].waitForExistence(timeout: timeout))
     }
 
-    func testLoginHelpSheet() {
+    func testLoginSecurityLinkAppearsOnPasswordStep() {
         openLogin()
         let studentId = app.textFields["login_student_id"]
-        let help = app.buttons["로그인은 어떻게 처리되나요?"]
+        studentId.tap()
+        studentId.typeText("0000000000")
+        let help = app.buttons["로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›"]
         XCTAssertTrue(help.waitForExistence(timeout: timeout))
-        help.tap()
-        let content = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "학번과 비밀번호는 이 기기에서 학교 KLAS 서버로 직접 전달돼요")).firstMatch
-        XCTAssertTrue(content.waitForExistence(timeout: timeout))
-        let close = app.buttons["닫기"]
-        close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: timeout))
-        XCTAssertTrue(studentId.waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.secureTextFields["login_password"].waitForExistence(timeout: timeout))
     }
 
     func testTabsRotationAndSemesterSelection() {
@@ -146,7 +142,7 @@ final class DemoJourneyTests: XCTestCase {
             return
         }
         if studentId.exists { return }
-        let login = app.buttons["로그인"]
+        let login = app.buttons["KLAS 계정으로 시작하기"]
         XCTAssertTrue(login.waitForExistence(timeout: timeout))
         login.tap()
         XCTAssertTrue(studentId.waitForExistence(timeout: timeout))
@@ -169,7 +165,7 @@ final class DemoJourneyTests: XCTestCase {
 
     private func waitForStartup() {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.app.buttons["로그인"].exists || self.app.textFields["login_student_id"].exists || self.app.buttons["메뉴 열기"].exists
+            self.app.buttons["KLAS 계정으로 시작하기"].exists || self.app.textFields["login_student_id"].exists || self.app.buttons["메뉴 열기"].exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: timeout), .completed)
     }

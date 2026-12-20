@@ -57,7 +57,7 @@ final class AuthSessionControllerTests: XCTestCase {
         controller.submitLogin()
         XCTAssertFalse(DemoSession.shared.active)
         XCTAssertEqual(store.read(), "not_started")
-        XCTAssertTrue(controller.loginState.password.isEmpty)
+        XCTAssertEqual(controller.loginState.password, "wrong")
         XCTAssertNotNil(controller.loginState.error)
     }
 
@@ -178,7 +178,8 @@ final class AuthSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .checkingNetwork)
         XCTAssertEqual(controller.loginState.step, .password)
         XCTAssertEqual(controller.loginState.password, "secret")
-        XCTAssertNotNil(controller.loginState.error)
+        XCTAssertNil(controller.loginState.error)
+        XCTAssertEqual(controller.loginFailureNotice?.title, "로그인하지 못했어요")
         XCTAssertNil(store.read())
     }
 

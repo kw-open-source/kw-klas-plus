@@ -36,7 +36,7 @@ struct LoginFunnelView: View {
     var onStudentIdChange: (String) -> Void
     var canReturnToOnboarding: Bool = false
 
-    private struct NotificationAttempt: Identifiable { let id: Int64 }
+    private struct NotificationAttempt: Identifiable { let id: Int64; let completed: Bool }
     @State private var notificationAttempt: NotificationAttempt?
     @EnvironmentObject private var appLock: AppLockController
     @State private var appLockEnabled = false
@@ -44,16 +44,20 @@ struct LoginFunnelView: View {
     @State private var appLockBusy = false
     @State private var notificationBusy = false
     @State private var notificationError = ""
+    @State private var errorOffset: CGFloat = 0
+    @State private var offerAppLock = false
+    @State private var notificationReady = false
     @State private var showPassword = false
-    @State private var showLoginInfo = false
-    @State private var completionScale: CGFloat = 0.6
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focusedField: Field?
 
     private enum Field { case studentId, password, libraryPassword, libraryPhone }
 
+    private var displayedStep: LoginFunnelStep { state.step == .authenticating ? .password : state.step }
+
     var body: some View {
         VStack(spacing: 0) {
+            if state.step != .complete {
             HStack {
                 if canNavigateBack {
                     backButton
@@ -61,13 +65,20 @@ struct LoginFunnelView: View {
                     Color.clear.frame(width: 40, height: 40)
                 }
                 Spacer()
+                HStack(spacing: 6) {
+                    ForEach(1...3, id: \.self) { step in
+                        Capsule().fill(step <= state.step.progress ? KlasTheme.onBackground : KlasTheme.outline.opacity(0.3))
+                            .frame(width: 28, height: 3)
+                    }
+                }
+                .accessibilityHidden(true)
+                Spacer()
                 Text("\(state.step.progress) / 3")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(KlasTheme.onSurfaceVariant)
             }
-            ProgressView(value: Double(state.step.progress), total: 3)
-                .tint(KlasTheme.primary)
-                .padding(.top, 8)
+
+            }
 
             if state.step == .complete {
                 completeContent
@@ -75,13 +86,13 @@ struct LoginFunnelView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        Spacer(minLength: 12)
-                        FunnelIllustration(symbol: artworkSymbol, plain: true)
+                        Spacer(minLength: 28)
+                        if displayedStep != .studentId && displayedStep != .password { FunnelIllustration(symbol: artworkSymbol, plain: true) }
                         Group {
-                            switch state.step {
+                            switch displayedStep {
                             case .studentId: studentIdContent
                             case .password: passwordContent
-                            case .authenticating: authenticatingContent
+                            case .authenticating: passwordContent
                             case .library: libraryContent
                             case .agreements: agreementsContent
                             case .appLock: appLockContent
@@ -89,7 +100,7 @@ struct LoginFunnelView: View {
                             case .complete: EmptyView()
                             }
                         }
-                        .id(state.step)
+                        .id(displayedStep)
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
                     }
                     .padding(.horizontal, 4)
@@ -99,9 +110,23 @@ struct LoginFunnelView: View {
                 .scrollDismissesKeyboard(.interactively)
             }
 
-            if state.step != .authenticating && state.step != .complete {
-                primaryAction
-                    .buttonStyle(KlasInverseButtonStyle(enabled: canContinue))
+            if state.step != .complete {
+                if displayedStep == .studentId {
+                    VStack(alignment: .leading) {
+                        Text("로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.").font(.footnote)
+                        HStack {
+                            Button { onOpenURL(KlasTheme.termsURL) } label: { Text("이용약관").underline() }
+                            Button { onOpenURL(KlasTheme.agreementURL) } label: { Text("개인정보 처리방침").underline() }
+                        }.font(.caption)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Color(light: 0xF6EFF1, dark: 0x23252B), in: RoundedRectangle(cornerRadius: 16))
+                }
+                if displayedStep == .password {
+                    Button { focusedField = nil; onOpenURL(URL(string: "https://klasplus.yuntae.in/security")!) } label: {
+                        Label("로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›", systemImage: "lock").font(.footnote)
+                            .frame(maxWidth: .infinity).padding(14).background(Color(light: 0xF6EFF1, dark: 0x23252B), in: RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(.plain)
+                }
+                primaryAction.buttonStyle(.plain).padding(.top, 12)
                 if state.step == .appLock || state.step == .notifications {
                     Button("지금은 건너뛰기", action: onContinue)
                         .disabled(notificationBusy || appLockBusy)
@@ -121,9 +146,14 @@ struct LoginFunnelView: View {
         .padding(.vertical, 16)
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { ZStack(alignment: .top) { KlasTheme.background; FunnelGlow() } }
+        .background { ZStack(alignment: .top) { KlasTheme.background.ignoresSafeArea(); FunnelGlow() } }
         .foregroundStyle(KlasTheme.onBackground)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: state.step)
+        .onChange(of: state.step) { step in
+            if step == .authenticating {
+                focusedField = nil
+                showPassword = false
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 24).onEnded { value in
                 let horizontal = value.translation.width
@@ -135,37 +165,38 @@ struct LoginFunnelView: View {
         )
         .task(id: state.step) {
             if state.step == .complete {
-                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds: 360_000_000) } catch { return }
                 guard !Task.isCancelled, state.step == .complete else { return }
                 onFinish()
                 return
             }
-            if state.step == .appLock {
+            if state.step == .appLock || state.step == .agreements {
                 appLockEnabled = appLock.store.isEnabled()
-            } else if state.step == .notifications {
+                offerAppLock = !appLock.store.hasPassword() && !appLockEnabled
+            }
+            if state.step == .notifications || state.step == .agreements {
                 IosReminderRuntime.shared.readConsentState { consent in
-                    guard state.step == .notifications else { return }
+                    guard state.step == .notifications || state.step == .agreements else { return }
                     deadlineNotificationsEnabled = consent?.enabled == true
+                    notificationReady = consent != nil
                 }
             }
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled else { return }
             switch state.step {
             case .studentId: focusedField = .studentId
-            case .password: focusedField = .password
+            case .password: focusedField = state.error == nil ? .password : nil
             default: focusedField = nil
             }
         }
         .sheet(item: $notificationAttempt, onDismiss: notificationSheetClosed) { attempt in
-            DeadlineNotificationSettingsView(attempt: attempt.id) {
-                guard state.step == .notifications else { return }
+            DeadlineNotificationSettingsView(attempt: attempt.id, initiallyCompleted: attempt.completed) {
+                guard state.step == .notifications || state.step == .agreements else { return }
                 deadlineNotificationsEnabled = true
-                onContinue()
+                if state.step == .notifications { onContinue() }
             }
         }
-        .sheet(isPresented: $showLoginInfo) {
-            LoginSecurityInfoView { showLoginInfo = false }
-        }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("login_form")
     }
 
@@ -194,7 +225,14 @@ struct LoginFunnelView: View {
 
     private var primaryAction: some View {
         Button(action: primaryHandler) {
-            Text(primaryTitle)
+            HStack {
+                if state.step == .authenticating { ProgressView() }
+                Text(primaryTitle).font(.body.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(canContinue ? KlasTheme.background : KlasTheme.onSurfaceVariant)
+            .background(canContinue ? KlasTheme.onBackground : KlasTheme.surfaceVariant, in: Capsule())
+            .contentShape(Capsule())
         }
         .tint(KlasTheme.primary)
         .disabled(!canContinue || notificationBusy || appLockBusy)
@@ -203,60 +241,99 @@ struct LoginFunnelView: View {
 
     private var studentIdContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading("학번을 입력해주세요.", "로그인 정보는 이 기기에서 학교 KLAS 서버로 직접 전달되며 KLAS+ 서버에 저장되지 않아요.")
+            heading("학번을\n입력해 주세요", "KLAS에 로그인하기 위한 학번 10자리를 입력해주세요.")
             KlasOutlinedTextField(
                 label: "학번",
                 text: Binding(get: { state.studentId }, set: onStudentIdChange),
                 focusedField: $focusedField, field: .studentId,
                 keyboardType: .numberPad, textContentType: .username,
-                accessibilityId: "login_student_id"
-            )
-            Button("학번이 생각나지 않나요?") { onOpenURL(KlasTheme.findIdURL) }
+                accessibilityId: "login_student_id",
+                reserveLabelSpace: true
+            ) {
+                if !state.studentId.isEmpty {
+                Button { onStudentIdChange(""); focusedField = .studentId } label: {
+                    Image(systemName: "xmark").font(.caption.bold()).padding(6).background(KlasTheme.surfaceVariant, in: Circle()).padding(.horizontal, 6)
+                }
+                .accessibilityLabel("학번 지우기")
+                }
+            }
+            recoveryLink("학번이 생각나지 않나요?", url: KlasTheme.findIdURL)
                 .font(.subheadline)
                 .frame(height: 40)
                 .padding(.horizontal, 8)
-                .buttonStyle(KlasTextLinkButtonStyle())
+                .buttonStyle(.plain).foregroundStyle(KlasTheme.onBackground.opacity(0.55))
         }
     }
 
     private var passwordContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading("KLAS 비밀번호를 입력해주세요.", "로그인 정보는 이 기기에서 학교 KLAS 서버로 직접 전달되며 KLAS+ 서버에 저장되지 않아요.")
+            Button(action: onBack) {
+                HStack(spacing: 10) {
+                    Image(systemName: "person").foregroundStyle(KlasTheme.onSurfaceVariant)
+                    Text(state.studentId).font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text("변경").foregroundStyle(KlasTheme.primary)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Color(light: 0xF6EFF1, dark: 0x23252B), in: Capsule())
+                .overlay(Capsule().strokeBorder(KlasTheme.outline.opacity(0.25)))
+            }.buttonStyle(.plain).disabled(state.step == .authenticating)
+            Text("KLAS 비밀번호를\n입력해 주세요").font(.title2.bold())
             VStack(alignment: .leading, spacing: 8) {
                 KlasOutlinedTextField(
-                    label: "비밀번호", text: $state.password,
+                    label: "비밀번호",
+                    text: Binding(
+                        get: { state.password },
+                        set: { value in
+                            guard state.step == .password, focusedField == .password, value != state.password else { return }
+                            state.password = value
+                            state.error = nil
+                        }
+                    ),
                     focusedField: $focusedField, field: .password,
-                    textContentType: .password, isSecure: !showPassword,
+                    textContentType: .password, isSecure: state.step == .authenticating || !showPassword,
                     submitLabel: .done, accessibilityId: "login_password",
-                    onSubmit: { if canContinue { onContinue() } }
+                    onSubmit: { if canContinue { onContinue() } },
+                    errorColor: state.error == nil ? nil : Color(hex: 0xFF453A)
                 ) {
                     Button { showPassword.toggle() } label: {
-                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                        Image(systemName: showPassword ? "eye.slash" : "eye").frame(width: 44, height: 44)
                             .foregroundStyle(KlasTheme.onSurfaceVariant)
                     }
                     .accessibilityLabel(showPassword ? "비밀번호 숨기기" : "비밀번호 표시")
                 }
+                .disabled(state.step == .authenticating)
+                .offset(x: errorOffset)
+                .task(id: state.error) {
+                    errorOffset = 0
+                    guard state.error != nil else { return }
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    guard !reduceMotion else { return }
+                    for offset: CGFloat in [-7, 6, -4, 3, 0] {
+                        withAnimation(.linear(duration: 0.064)) { errorOffset = offset }
+                        do { try await Task.sleep(nanoseconds: 64_000_000) } catch { return }
+                    }
+                }
                 if let error = state.error {
                     Text(error)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color(hex: 0xFF453A))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Button("비밀번호를 잊어버렸나요?") { onOpenURL(KlasTheme.findPasswordURL) }
+            recoveryLink("비밀번호를 잊어버렸나요?", url: KlasTheme.findPasswordURL)
                 .font(.subheadline)
                 .frame(height: 40)
                 .padding(.horizontal, 8)
-                .buttonStyle(KlasTextLinkButtonStyle())
+                .buttonStyle(.plain).foregroundStyle(KlasTheme.onBackground.opacity(0.55))
         }
     }
 
-    private var authenticatingContent: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            ProgressView().controlSize(.large)
-            heading("KLAS에 로그인하고 있어요", "잠시만 기다려 주세요.")
+    private func recoveryLink(_ title: String, url: URL) -> some View {
+        Button { onOpenURL(url) } label: {
+            HStack(spacing: 5) { Text(title); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
+                .contentShape(Rectangle())
         }
     }
 
@@ -285,27 +362,42 @@ struct LoginFunnelView: View {
 
     private var agreementsContent: some View {
         VStack(alignment: .leading, spacing: 20) {
-            heading("약관에 동의해주세요.", "로그인되었어요. 필수 약관에 동의하면 바로 과제와 시간표를 확인할 수 있어요.\n서비스 개선을 위한 사용 데이터 수집 내용도 확인해주세요.")
-            HStack(spacing: 12) {
-                Toggle("[필수] 개인정보 처리방침 확인 및 동의", isOn: $state.privacyAccepted)
-                    .toggleStyle(KlasCheckboxToggleStyle())
-                    .font(.footnote)
-                    .foregroundStyle(KlasTheme.onBackground)
-                    .accessibilityIdentifier("login_agreement")
-                Button("보기") { onOpenURL(KlasTheme.agreementURL) }
-                    .font(.footnote)
+            heading("거의 완료됐어요!", "더 안전하고 편리한 기능 사용을 위해 추가 설정이 필요해요. 지금 건너뛰어도 나중에 다시 설정할 수 있어요.")
+            if offerAppLock {
+                setupToggle("앱 잠금", detail: "비밀번호와 생체인증으로 앱을 보호해요.", icon: "lock.shield", enabled: appLockEnabled) { enabled in
+                    if enabled { configureAppLock() }
+                }.disabled(appLockBusy)
             }
-            HStack(spacing: 12) {
-                Toggle("[필수] 이용약관 동의", isOn: $state.termsAccepted)
-                    .toggleStyle(KlasCheckboxToggleStyle())
-                    .font(.footnote)
-                    .foregroundStyle(KlasTheme.onBackground)
-                    .accessibilityIdentifier("login_terms_agreement")
-                Button("보기") { onOpenURL(KlasTheme.termsURL) }
-                    .font(.footnote)
-            }
+            setupToggle("곧 마감되는 할 일 알림", detail: "마감이 얼마 남지 않은 할 일을 확인해 알림으로 알려드려요.", icon: "bell", enabled: deadlineNotificationsEnabled) { enabled in
+                if enabled { configureNotifications() }
+                else {
+                    notificationBusy = true
+                    IosReminderRuntime.shared.disableNativeConsent { success in
+                        notificationBusy = false
+                        if success.boolValue { deadlineNotificationsEnabled = false }
+                        else { notificationError = "알림 설정을 변경하지 못했어요." }
+                    }
+                }
+            }.disabled(notificationBusy || !notificationReady)
+            if !notificationError.isEmpty { Text(notificationError).foregroundStyle(.red) }
             if let error = state.error { Text(error).font(.footnote).foregroundStyle(.red) }
         }
+    }
+
+    private func setupToggle(_ title: String, detail: String, icon: String, enabled: Bool, change: @escaping (Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { enabled }, set: change)) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 40, height: 40)
+                    .background(KlasTheme.outline.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.subheadline.bold())
+                    Text(detail).font(.caption).foregroundStyle(KlasTheme.onSurfaceVariant)
+                }
+            }
+        }
+        .tint(Color(hex: 0xA22B3D))
+        .padding(14)
+        .background(Color(light: 0xF6EFF1, dark: 0x23252B), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var appLockContent: some View {
@@ -333,7 +425,7 @@ struct LoginFunnelView: View {
         case .library: "person.text.rectangle"
         case .appLock: "lock.shield"
         case .notifications: "bell.badge"
-        case .agreements: "checklist"
+        case .agreements: "lock.shield.fill"
         case .complete: "checkmark.circle"
         }
     }
@@ -349,16 +441,13 @@ struct LoginFunnelView: View {
     }
 
     private func configureAppLock() {
-        guard state.step == .appLock, !appLockBusy, !notificationBusy else { return }
-        if appLock.store.hasPassword() {
-            appLockEnabled = appLock.store.isEnabled()
-            onContinue()
-            return
-        }
+        guard (state.step == .appLock || state.step == .agreements), !appLockBusy, !notificationBusy else { return }
+        guard !appLock.store.hasPassword(), !appLock.store.isEnabled() else { return }
         appLockBusy = true
         appLock.presentOnboardingPasswordSetup { success in
             appLockBusy = false
             appLockEnabled = appLock.store.isEnabled()
+            offerAppLock = !appLock.store.hasPassword() && !appLockEnabled
             if success {
                 notificationError = ""
                 if state.step == .appLock && appLockEnabled { onContinue() }
@@ -367,70 +456,68 @@ struct LoginFunnelView: View {
     }
 
     private func configureNotifications() {
-        guard state.step == .notifications, !notificationBusy else { return }
+        guard (state.step == .notifications || state.step == .agreements), !notificationBusy else { return }
         notificationBusy = true
         notificationError = ""
-        IosReminderRuntime.shared.beginNativeConsent { result, error in
-            let attempt = result.int64Value
-            notificationBusy = false
-            guard state.step == .notifications else {
-                if attempt != 0 { IosReminderRuntime.shared.cancelConsent(attempt: attempt) }
+        AcademicReminderHost.shared.permission(kind: "deadline") { permission in
+            guard state.step == .notifications || state.step == .agreements else {
+                notificationBusy = false
                 return
             }
-            if attempt != 0 { notificationAttempt = NotificationAttempt(id: attempt) }
-            else { notificationError = error }
+            IosReminderRuntime.shared.beginNativeConsent { result, error in
+                let attempt = result.int64Value
+                guard state.step == .notifications || state.step == .agreements else {
+                    notificationBusy = false
+                    if attempt != 0 { IosReminderRuntime.shared.cancelConsent(attempt: attempt) }
+                    return
+                }
+                guard attempt != 0 else {
+                    notificationBusy = false
+                    notificationError = error
+                    return
+                }
+                if permission == "authorized" || permission == "provisional" {
+                    IosReminderRuntime.shared.completeConsent(attempt: attempt) { status in
+                        notificationBusy = false
+                        guard state.step == .notifications || state.step == .agreements else { return }
+                        if status == "COMPLETED" {
+                            deadlineNotificationsEnabled = true
+                            AcademicReminderHost.shared.scheduleRefresh()
+                            notificationAttempt = NotificationAttempt(id: attempt, completed: true)
+                        } else {
+                            notificationError = "알림 설정을 완료하지 못했어요. 다시 시도해 주세요."
+                        }
+                    }
+                } else {
+                    notificationBusy = false
+                    notificationAttempt = NotificationAttempt(id: attempt, completed: false)
+                }
+            }
         }
     }
 
     private func notificationSheetClosed() {
         IosReminderRuntime.shared.readConsentState { consent in
-            guard state.step == .notifications else { return }
+            guard state.step == .notifications || state.step == .agreements else { return }
             deadlineNotificationsEnabled = consent?.enabled == true
-            if consent?.status == "COMPLETED" && deadlineNotificationsEnabled { onContinue() }
+            if state.step == .notifications && consent?.status == "COMPLETED" && deadlineNotificationsEnabled { onContinue() }
         }
     }
 
     private var completeContent: some View {
-        VStack(spacing: 24) {
-            Button(action: celebrateCompletion) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 80))
-                    .foregroundStyle(KlasTheme.primary)
-                    .scaleEffect(completionScale)
-                    .frame(width: 96, height: 96)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("완료 축하 애니메이션 다시 재생")
-            VStack(spacing: 8) {
-                Text("모두 완료되었어요!")
-                    .font(.title3.bold()).foregroundStyle(KlasTheme.onBackground)
-                Text("이제 KLAS+를 사용할 준비가 끝났어요.")
-                    .font(.footnote).foregroundStyle(KlasTheme.onSurfaceVariant)
-            }
-            .multilineTextAlignment(.center)
-        }
-        .onAppear(perform: celebrateCompletion)
+        HomeEntryLoadingView(fromOnboarding: true)
+            .onAppear(perform: celebrateCompletion)
     }
 
     private func celebrateCompletion() {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        guard !reduceMotion else { completionScale = 1; return }
-        completionScale = 0.6
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 40_000_000)
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.45)) {
-                completionScale = 1
-            }
-        }
     }
 
     private func heading(_ title: String, _ description: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.title3.bold()).foregroundStyle(KlasTheme.onBackground)
             Text(description).font(.footnote).foregroundStyle(KlasTheme.onSurfaceVariant)
-            if state.step == .studentId || state.step == .password {
-                Button("로그인은 어떻게 처리되나요?") { focusedField = nil; showLoginInfo = true }.font(.footnote)
-            }
+
         }
         .padding(.bottom, 12)
     }
@@ -456,46 +543,11 @@ struct LoginFunnelView: View {
         case .studentId: "다음"
         case .password: "로그인하기"
         case .library: "출입증 저장하기"
-        case .agreements: "모두 동의하고 계속"
+        case .agreements: "시작하기"
         case .appLock: appLockEnabled ? "계속" : "앱 잠금 설정하기"
         case .notifications: deadlineNotificationsEnabled ? "계속" : "알림 설정하기"
         case .complete: "홈으로 가기"
-        case .authenticating: "다음"
+        case .authenticating: "KLAS 인증 중…"
         }
-    }
-}
-
-private struct LoginSecurityHeightKey: SwiftUI.PreferenceKey {
-    static var defaultValue: CGFloat = 320
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-struct LoginSecurityInfoView: View {
-    let onClose: () -> Void
-    @State private var contentHeight: CGFloat = 320
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("로그인은 어떻게 처리되나요?").font(.headline.bold())
-                Text("학번과 비밀번호는 이 기기에서 학교 KLAS 서버로 직접 전달돼요. KLAS+ 서버에는 로그인 정보를 저장하지 않아요.")
-                Text("자동 로그인을 위해 학교가 반환한 암호화된 비밀번호와 세션은 이 기기의 Keychain에 보관해요. 평문 비밀번호는 저장하거나 로그에 남기지 않아요.")
-                Button("닫기", action: onClose)
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(KlasInverseButtonStyle(enabled: true))
-                    .accessibilityIdentifier("login_security_close")
-            }
-            .font(.subheadline)
-            .foregroundStyle(KlasTheme.onBackground)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24).padding(.top, BottomSheetSpacing.topInset).padding(.bottom, 20)
-            .background { GeometryReader { proxy in Color.clear.preference(key: LoginSecurityHeightKey.self, value: proxy.size.height) } }
-        }
-        .background(KlasTheme.surface)
-        .onPreferenceChange(LoginSecurityHeightKey.self) { contentHeight = $0 }
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(contentHeight), .large])
-        .presentationDragIndicator(.visible)
-        .accessibilityIdentifier("login_security_info")
     }
 }

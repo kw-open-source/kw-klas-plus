@@ -14,6 +14,8 @@ struct KlasOutlinedTextField<Field: Hashable, Trailing: View>: View {
     var submitLabel: SubmitLabel = .next
     var accessibilityId: String?
     var onSubmit: (() -> Void)?
+    var reserveLabelSpace: Bool = false
+    var errorColor: Color?
     @ViewBuilder var trailing: () -> Trailing
     @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = 56
 
@@ -28,6 +30,8 @@ struct KlasOutlinedTextField<Field: Hashable, Trailing: View>: View {
         submitLabel: SubmitLabel = .next,
         accessibilityId: String? = nil,
         onSubmit: (() -> Void)? = nil,
+        reserveLabelSpace: Bool = false,
+        errorColor: Color? = nil,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.label = label
@@ -40,6 +44,8 @@ struct KlasOutlinedTextField<Field: Hashable, Trailing: View>: View {
         self.submitLabel = submitLabel
         self.accessibilityId = accessibilityId
         self.onSubmit = onSubmit
+        self.reserveLabelSpace = reserveLabelSpace
+        self.errorColor = errorColor
         self.trailing = trailing
     }
 
@@ -48,13 +54,13 @@ struct KlasOutlinedTextField<Field: Hashable, Trailing: View>: View {
     }
 
     private var isFloating: Bool {
-        isFocused || !text.isEmpty
+        reserveLabelSpace || isFocused || !text.isEmpty
     }
 
     var body: some View {
         ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: KlasTheme.controlCornerRadius, style: .continuous)
-                .stroke(borderColor, lineWidth: isFocused ? 2 : 1)
+                .stroke(borderColor, lineWidth: isFocused || errorColor != nil ? 2 : 1)
 
             HStack(spacing: 0) {
                 Group {
@@ -103,10 +109,11 @@ struct KlasOutlinedTextField<Field: Hashable, Trailing: View>: View {
     }
 
     private var borderColor: Color {
-        isFocused ? KlasTheme.primary : KlasTheme.outline
+        errorColor ?? (isFocused ? KlasTheme.primary : KlasTheme.outline)
     }
 
     private var labelColor: Color {
+        if let errorColor { return errorColor }
         if isFocused { return KlasTheme.primary }
         return KlasTheme.onSurfaceVariant.opacity(isFloating ? 1 : 0.8)
     }
