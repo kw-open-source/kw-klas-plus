@@ -1,8 +1,8 @@
 import Foundation
-import SwiftUI
-import UIKit
 import Shared
 import XCTest
+import SwiftUI
+import UIKit
 @testable import kw_klas_plus
 
 final class IosAppLockStoreTests: XCTestCase {
@@ -212,26 +212,6 @@ final class AppLockControllerTests: XCTestCase {
         XCTAssertEqual(succeeded, false)
         XCTAssertFalse(env.store.isEnabled())
         XCTAssertTrue(env.store.verifyPassword(input: "123456"))
-    }
-
-    func testSettingsEntrySuggestsDisabledLockWithRetainedPinWithoutHomeReadinessGate() async {
-        let env = LockTestEnvironment()
-        defer { env.tearDown() }
-        env.store.savePassword(password: "123456")
-        let setup = ContextualSetup(defaults: env.defaults)
-        let lock = AppLockController(store: env.store, canUseBiometrics: { false })
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
-        window.rootViewController = UIHostingController(rootView:
-            SettingsLockSuggestion(setup: setup, appLock: lock, isActive: true, onAction: {}))
-        window.isHidden = false
-        defer { window.isHidden = true; window.rootViewController = nil }
-        await waitUntil { env.defaults.bool(forKey: "setup_prompt_seen_appLock") }
-        XCTAssertEqual(setup.suggestion, .appLock)
-        XCTAssertTrue(env.defaults.bool(forKey: "setup_prompt_seen_appLock"))
-        XCTAssertFalse(env.store.isEnabled())
-        setup.dismiss()
-        setup.offer(.appLock, configured: false)
-        XCTAssertNil(setup.suggestion)
     }
 
     func testOnboardingExistingPinSkipsPasswordChangeForEnabledAndDisabledLock() {

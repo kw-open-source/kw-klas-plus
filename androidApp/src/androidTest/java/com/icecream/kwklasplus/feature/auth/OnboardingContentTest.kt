@@ -30,14 +30,14 @@ class OnboardingContentTest {
                 }
             }
         }
-        composeRule.onNodeWithText("지금 필요한 정보와 남은 할 일을 한눈에").assertIsDisplayed()
+        composeRule.onNodeWithText("지금 필요한 정보와\n남은 할 일을 한눈에").assertIsDisplayed()
         composeRule.onNodeWithTag("onboarding_image").assertIsDisplayed()
         val imageBottom = composeRule.onNodeWithTag("onboarding_image")
             .getUnclippedBoundsInRoot().bottom
-        val titleTop = composeRule.onNodeWithText("지금 필요한 정보와 남은 할 일을 한눈에")
+        val titleTop = composeRule.onNodeWithText("지금 필요한 정보와\n남은 할 일을 한눈에")
             .getUnclippedBoundsInRoot().top
         val noteBottom = composeRule.onNodeWithText(
-            "ⓘ 공식 앱이 아닌 개인이 개발한 비공식 앱입니다."
+            "공식 앱이 아닌 개인이 개발한 비공식 앱입니다."
         ).getUnclippedBoundsInRoot().bottom
         val loginTop = composeRule.onNodeWithTag("login_start").getUnclippedBoundsInRoot().top
         assertTrue(noteBottom > loginTop)
