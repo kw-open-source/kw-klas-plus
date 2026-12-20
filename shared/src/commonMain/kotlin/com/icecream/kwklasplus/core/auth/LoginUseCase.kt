@@ -28,7 +28,9 @@ fun interface PasswordEncryptionApi {
 
 sealed interface WebAuthResult {
     data class SessionObserved(val token: SecretValue) : WebAuthResult
-    data class Failure(val failure: AuthFailure) : WebAuthResult
+    data class Failure(val failure: AuthFailure, val diagnosticSummary: String?) : WebAuthResult {
+        constructor(failure: AuthFailure) : this(failure, null)
+    }
 }
 
 fun interface WebAuthDriver {
@@ -38,7 +40,7 @@ fun interface WebAuthDriver {
 sealed interface LoginResult {
     data class Authenticated(val session: Session) : LoginResult
     data class UserActionRequired(val failure: AuthFailure) : LoginResult
-    data class Failed(val failure: AuthFailure) : LoginResult
+    data class Failed(val failure: AuthFailure, val diagnosticSummary: String? = null) : LoginResult
 }
 
 sealed interface CredentialPreparationResult {
@@ -106,10 +108,10 @@ class LoginUseCase(
     private suspend fun authenticate(credential: StoredCredential): LoginResult =
         when (val webResult = webAuthDriver.authenticate(credential)) {
             is WebAuthResult.Failure -> {
-                if (webResult.failure == AuthFailure.InvalidCredentials) {
+                if (webResult.failure == AuthFailure.InvalidCredentials || webResult.failure is AuthFailure.CredentialMismatch) {
                     try {
                         credentialStore.clearPassword()
-                        LoginResult.Failed(AuthFailure.InvalidCredentials)
+                        LoginResult.Failed(webResult.failure)
                     } catch (cause: CancellationException) {
                         throw cause
                     } catch (_: Throwable) {
@@ -117,7 +119,7 @@ class LoginUseCase(
                         LoginResult.Failed(AuthFailure.Storage)
                     }
                 } else {
-                    failure(webResult.failure)
+                    failure(webResult.failure, webResult.diagnosticSummary)
                 }
             }
             is WebAuthResult.SessionObserved -> when (val session = sessionCoordinator.observe(webResult.token)) {
@@ -129,12 +131,12 @@ class LoginUseCase(
             }
         }
 
-    private fun failure(failure: AuthFailure): LoginResult = when (failure) {
-        AuthFailure.CaptchaRequired,
+    private fun failure(failure: AuthFailure, diagnosticSummary: String? = null): LoginResult = when (failure) {
+        AuthFailure.CaptchaRequired, AuthFailure.TwoFactorRequired,
         AuthFailure.TemporaryPasswordChangeRequired,
         AuthFailure.UserCancelled,
         -> LoginResult.UserActionRequired(failure)
 
-        else -> LoginResult.Failed(failure)
+        else -> LoginResult.Failed(failure, diagnosticSummary)
     }
 }

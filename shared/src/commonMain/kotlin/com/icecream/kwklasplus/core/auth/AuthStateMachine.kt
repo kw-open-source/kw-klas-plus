@@ -22,7 +22,7 @@ class AuthStateMachine(
     }
 
     private fun failure(failure: AuthFailure): AuthState = when (failure) {
-        AuthFailure.CaptchaRequired,
+        AuthFailure.CaptchaRequired, AuthFailure.TwoFactorRequired,
         AuthFailure.TemporaryPasswordChangeRequired,
         AuthFailure.UserCancelled,
         -> AuthState.UserActionRequired(failure)

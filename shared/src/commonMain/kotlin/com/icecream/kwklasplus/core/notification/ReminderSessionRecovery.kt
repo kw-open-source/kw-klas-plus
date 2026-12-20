@@ -11,8 +11,9 @@ class ReminderSessionRecovery(private val leases: SessionLeaseGateway, private v
         if(credential==null)return ReminderSourceResult.NeedsLogin
         return when(val login=auth.authenticate(credential)) {
             is WebAuthResult.Failure -> when(login.failure) {
-                AuthFailure.CaptchaRequired, AuthFailure.TemporaryPasswordChangeRequired,
-                AuthFailure.InvalidCredentials, AuthFailure.UserCancelled -> ReminderSourceResult.NeedsLogin
+                AuthFailure.CaptchaRequired, AuthFailure.TwoFactorRequired, AuthFailure.TemporaryPasswordChangeRequired,
+                AuthFailure.InvalidCredentials, is AuthFailure.CredentialMismatch,
+                AuthFailure.UnrecognizedConfirmation, AuthFailure.UserCancelled -> ReminderSourceResult.NeedsLogin
                 else -> ReminderSourceResult.Retry
             }
             is WebAuthResult.SessionObserved -> when(val info=leases.fetchInfo(login.token,ua)) {

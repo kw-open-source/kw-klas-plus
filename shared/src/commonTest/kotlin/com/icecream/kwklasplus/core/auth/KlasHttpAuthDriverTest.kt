@@ -103,41 +103,52 @@ class KlasHttpAuthDriverTest {
     }
 
     @Test
-    fun confirmationFailuresPreserveExistingUserActionSemantics() = runBlocking {
-        assertEquals(
-            WebAuthResult.Failure(AuthFailure.InvalidCredentials),
-            confirmationResult("{\"errorCount\":1}"),
+    fun confirmClassifiesErrorsWithoutEchoingServerText() = runBlocking {
+        val mismatch = confirmationResult(
+            """{"errorCount":1,"fieldErrors":[{"message":"LOGIN ERROR: 개인번호 또는 비밀번호가 일치하지 않습니다.\n로그인 실패 건수 3"}],"response":{}}""",
         )
-        for (field in listOf("frstPwdAt", "certOpt", "twoFactorAt")) {
+        assertEquals(WebAuthResult.Failure(AuthFailure.CredentialMismatch(3)), mismatch)
+        for (field in listOf("frstPwdAt", "certOpt")) {
             assertEquals(
                 WebAuthResult.Failure(AuthFailure.TemporaryPasswordChangeRequired),
                 confirmationResult(successConfirmation("\"$field\":\"Y\"")),
             )
         }
         assertEquals(
-            WebAuthResult.Failure(AuthFailure.InvalidCredentials),
-            confirmationResult(successConfirmation("\"gradAt\":\"Y\"")),
+            WebAuthResult.Failure(AuthFailure.TwoFactorRequired),
+            confirmationResult("""{"errorCount":1,"response":{"twoFactorAt":"Y"}}"""),
+        )
+        val unknown = confirmationResult(
+            """{"errorCount":1,"fieldErrors":[{"message":"2026000000 secret-session-token"}],"response":{"userId":"2026000000"}}""",
+        ) as WebAuthResult.Failure
+        assertEquals(AuthFailure.UnrecognizedConfirmation, unknown.failure)
+        val summary = unknown.diagnosticSummary
+        assertEquals(
+            "LoginSecurity.do: HTTP 200, publicKey present\n" +
+                "LoginCaptcha.do: HTTP 200, count=0\n" +
+                "LoginConfirm.do: HTTP 200, errorCount=1, fieldErrors=1, gradAt=false",
+            summary,
         )
     }
 
     @Test
     fun malformedResponsesAndHttpFailuresAreDistinct() = runBlocking {
-        assertEquals(
+        assertFailure(
             WebAuthResult.Failure(AuthFailure.MalformedResponse),
             resultFor(
                 Response("<html></html>", sessionCookieHeaders()),
                 Response("{\"publicKey\":\"\"}"),
             ),
         )
-        assertEquals(
+        assertFailure(
             WebAuthResult.Failure(AuthFailure.MalformedResponse),
             confirmationResult("{\"errorCount\":0}"),
         )
-        assertEquals(
+        assertFailure(
             WebAuthResult.Failure(AuthFailure.MalformedResponse),
             confirmationResult("{}"),
         )
-        assertEquals(
+        assertFailure(
             WebAuthResult.Failure(AuthFailure.MalformedResponse),
             resultFor(
                 Response("<html></html>"),
@@ -146,9 +157,25 @@ class KlasHttpAuthDriverTest {
                 Response(successConfirmation()),
             ),
         )
-        assertEquals(
+        assertFailure(
             WebAuthResult.Failure(AuthFailure.Network),
             resultFor(Response("unavailable", status = HttpStatusCode.ServiceUnavailable)),
+        )
+    }
+
+    @Test
+    fun incompleteSequenceReportsOnlyCompletedHttpStages() = runBlocking {
+        val failure = resultFor(
+            Response("<html></html>", sessionCookieHeaders()),
+            Response("""{"publicKey":"private-response-value"}"""),
+            Response("sensitive response", status = HttpStatusCode.ServiceUnavailable),
+        ) as WebAuthResult.Failure
+        assertEquals(AuthFailure.Network, failure.failure)
+        assertEquals(
+            "LoginSecurity.do: HTTP 200, publicKey present\n" +
+                "LoginCaptcha.do: HTTP 503\n" +
+                "LoginConfirm.do: not reached",
+            failure.diagnosticSummary,
         )
     }
 
@@ -166,9 +193,13 @@ class KlasHttpAuthDriverTest {
             LoginTokenEncryptor { _, _ -> "login-token" },
         ).authenticate(credential())
 
-        assertEquals(WebAuthResult.Failure(AuthFailure.Timeout), result)
+        assertFailure(WebAuthResult.Failure(AuthFailure.Timeout), result)
         client.close()
         cookies.close()
+    }
+
+    private fun assertFailure(expected: WebAuthResult.Failure, actual: WebAuthResult) {
+        assertEquals(expected.failure, (actual as WebAuthResult.Failure).failure)
     }
 
     private suspend fun confirmationResult(confirmation: String): WebAuthResult = resultFor(

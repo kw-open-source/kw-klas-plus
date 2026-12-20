@@ -171,11 +171,11 @@ object NativeDiagnostics {
 internal fun AuthFailure.diagnosticFailure(): DiagnosticFailure? = when (this) {
     AuthFailure.Network -> DiagnosticFailure.NETWORK
     AuthFailure.Timeout -> DiagnosticFailure.TIMEOUT
-    AuthFailure.InvalidCredentials -> DiagnosticFailure.INVALID_CREDENTIALS
-    AuthFailure.MalformedResponse -> DiagnosticFailure.MALFORMED
+    AuthFailure.InvalidCredentials, is AuthFailure.CredentialMismatch -> DiagnosticFailure.INVALID_CREDENTIALS
+    AuthFailure.MalformedResponse, AuthFailure.UnrecognizedConfirmation -> DiagnosticFailure.MALFORMED
     AuthFailure.Storage -> DiagnosticFailure.STORAGE
     AuthFailure.CaptchaRequired -> DiagnosticFailure.CAPTCHA_REQUIRED
-    AuthFailure.TemporaryPasswordChangeRequired -> DiagnosticFailure.ADDITIONAL_AUTH
+    AuthFailure.TemporaryPasswordChangeRequired, AuthFailure.TwoFactorRequired -> DiagnosticFailure.ADDITIONAL_AUTH
     AuthFailure.UserCancelled -> null
 }
 

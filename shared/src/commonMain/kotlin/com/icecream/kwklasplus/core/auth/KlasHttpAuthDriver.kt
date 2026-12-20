@@ -41,6 +41,11 @@ internal class KlasHttpAuthDriver(
     override suspend fun authenticate(credential: StoredCredential): WebAuthResult {
         val elapsed = TimeSource.Monotonic.markNow()
         var stage = DiagnosticStage.LOGIN_PAGE
+        val responses = linkedMapOf(
+            "LoginSecurity.do" to "not reached",
+            "LoginCaptcha.do" to "not reached",
+            "LoginConfirm.do" to "not reached",
+        )
         fun failed(failure: AuthFailure, statusCode: Int? = null): WebAuthResult.Failure {
             failure.diagnosticFailure()?.let {
                 NativeDiagnostics.report(
@@ -48,7 +53,12 @@ internal class KlasHttpAuthDriver(
                     statusCode = statusCode, elapsedMs = elapsed.elapsedNow().inWholeMilliseconds,
                 )
             }
-            return WebAuthResult.Failure(failure)
+            val summary = when (failure) {
+                AuthFailure.Network, AuthFailure.Timeout, AuthFailure.MalformedResponse, AuthFailure.UnrecognizedConfirmation ->
+                    responses.entries.joinToString("\n") { (endpoint, response) -> "$endpoint: $response" }
+                else -> null
+            }
+            return WebAuthResult.Failure(failure, summary)
         }
         return try {
             val loginPage = client.get(KlasUrls.KLAS_LOGIN) {
@@ -57,12 +67,15 @@ internal class KlasHttpAuthDriver(
             if (!loginPage.status.isSuccess()) return failed(AuthFailure.Network, loginPage.status.value)
 
             stage = DiagnosticStage.LOGIN_SECURITY
+            responses["LoginSecurity.do"] = "no response"
             val security = postJson(KlasUrls.KLAS_LOGIN_SECURITY, EmptyRequest())
+            responses["LoginSecurity.do"] = "HTTP ${security.status.value}"
             if (!security.status.isSuccess()) return failed(AuthFailure.Network, security.status.value)
             val publicKey = json.decodeFromString<LoginSecurityResponse>(security.bodyAsText())
                 .publicKey
                 .takeIf(String::isNotBlank)
                 ?: return failed(AuthFailure.MalformedResponse)
+            responses["LoginSecurity.do"] += ", publicKey present"
             stage = DiagnosticStage.LOGIN_TOKEN
             val payload = json.encodeToString(
                 LoginPayload(
@@ -81,39 +94,50 @@ internal class KlasHttpAuthDriver(
                 ?: return failed(AuthFailure.MalformedResponse)
 
             stage = DiagnosticStage.LOGIN_CAPTCHA
+            responses["LoginCaptcha.do"] = "no response"
             val captcha = postJson(
                 KlasUrls.KLAS_LOGIN_CAPTCHA,
                 LoginCaptchaRequest(loginToken),
             )
+            responses["LoginCaptcha.do"] = "HTTP ${captcha.status.value}"
             if (!captcha.status.isSuccess()) return failed(AuthFailure.Network, captcha.status.value)
             val failureCount = captcha.bodyAsText().trim().toIntOrNull()
                 ?: return failed(AuthFailure.MalformedResponse)
-            if (failureCount > CAPTCHA_THRESHOLD) {
+            responses["LoginCaptcha.do"] += ", count=${failureCount.takeIf { it in 0..999 } ?: "out of range"}"
+            if (failureCount >= CAPTCHA_THRESHOLD) {
                 return failed(AuthFailure.CaptchaRequired)
             }
 
             stage = DiagnosticStage.LOGIN_CONFIRM
+            responses["LoginConfirm.do"] = "no response"
             val confirm = postJson(
                 KlasUrls.KLAS_LOGIN_CONFIRM,
                 LoginConfirmRequest(loginToken),
             )
+            responses["LoginConfirm.do"] = "HTTP ${confirm.status.value}"
             if (!confirm.status.isSuccess()) return failed(AuthFailure.Network, confirm.status.value)
             val confirmation = json.decodeFromString<LoginConfirmResponse>(confirm.bodyAsText())
-            val errorCount = confirmation.errorCount ?: return failed(AuthFailure.MalformedResponse)
-            if (errorCount != 0) {
-                return failed(AuthFailure.InvalidCredentials)
-            }
-            val details = confirmation.response ?: return failed(AuthFailure.MalformedResponse)
-            if (
-                details.frstPwdAt == REQUIRED ||
-                details.certOpt == REQUIRED ||
-                details.twoFactorAt == REQUIRED
-            ) {
+            val details = confirmation.response
+            if (details?.twoFactorAt == REQUIRED) return failed(AuthFailure.TwoFactorRequired)
+            if (details?.certOpt == REQUIRED || details?.frstPwdAt == REQUIRED) {
                 return failed(AuthFailure.TemporaryPasswordChangeRequired)
             }
-            if (details.gradAt == REQUIRED) {
-                return failed(AuthFailure.InvalidCredentials)
+            val errorCount = confirmation.errorCount ?: return failed(AuthFailure.MalformedResponse)
+            val mismatch = confirmation.fieldErrors.firstOrNull { error ->
+                error.message?.contains("개인번호 또는 비밀번호가 일치하지 않습니다") == true ||
+                    error.message?.contains("학번 또는 비밀번호가 일치하지 않습니다") == true
             }
+            if (mismatch != null) {
+                val count = FAILURE_COUNT.find(mismatch.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                return failed(count?.let { AuthFailure.CredentialMismatch(it) } ?: AuthFailure.InvalidCredentials)
+            }
+            if (errorCount != 0 || confirmation.fieldErrors.isNotEmpty() || details?.gradAt == REQUIRED) {
+                val reportedErrorCount = errorCount.takeIf { it in 0..999 } ?: "out of range"
+                responses["LoginConfirm.do"] += ", errorCount=$reportedErrorCount, " +
+                    "fieldErrors=${confirmation.fieldErrors.size}, gradAt=${details?.gradAt == REQUIRED}"
+                return failed(AuthFailure.UnrecognizedConfirmation)
+            }
+            if (details == null) return failed(AuthFailure.MalformedResponse)
 
             stage = DiagnosticStage.LOGIN_COOKIE
             val token = cookieStorage.get(Url(KlasUrls.KLAS_BASE))
@@ -147,7 +171,8 @@ internal class KlasHttpAuthDriver(
     }
 
     private companion object {
-        const val CAPTCHA_THRESHOLD = 2
+        const val CAPTCHA_THRESHOLD = 3
+        val FAILURE_COUNT = Regex("""로그인 실패 건수\s*[:：]?\s*([0-9]{1,4})(?![0-9])""")
         const val REQUIRED = "Y"
         const val SESSION_COOKIE_NAME = "SESSION"
         const val X_REQUESTED_WITH = "X-Requested-With"
@@ -189,6 +214,7 @@ private data class LoginConfirmRequest(
 @Serializable
 private data class LoginConfirmResponse(
     val errorCount: Int? = null,
+    val fieldErrors: List<LoginFieldError> = emptyList(),
     val response: LoginConfirmDetails? = null,
 )
 
@@ -199,3 +225,6 @@ private data class LoginConfirmDetails(
     val gradAt: String? = null,
     val twoFactorAt: String? = null,
 )
+
+@Serializable
+private data class LoginFieldError(val message: String? = null)

@@ -32,8 +32,9 @@ class CalendarSyncUseCase(
         if (credential == null) return CalendarSyncResult.NeedsLogin
         return when (val login = auth.authenticate(credential)) {
             is WebAuthResult.Failure -> when (login.failure) {
-                AuthFailure.CaptchaRequired, AuthFailure.TemporaryPasswordChangeRequired,
-                AuthFailure.InvalidCredentials, AuthFailure.UserCancelled -> CalendarSyncResult.NeedsLogin
+                AuthFailure.CaptchaRequired, AuthFailure.TwoFactorRequired, AuthFailure.TemporaryPasswordChangeRequired,
+                AuthFailure.InvalidCredentials, is AuthFailure.CredentialMismatch,
+                AuthFailure.UnrecognizedConfirmation, AuthFailure.UserCancelled -> CalendarSyncResult.NeedsLogin
                 else -> CalendarSyncResult.Retry
             }
             is WebAuthResult.SessionObserved -> when (val info = leases.fetchInfo(login.token, ua)) {

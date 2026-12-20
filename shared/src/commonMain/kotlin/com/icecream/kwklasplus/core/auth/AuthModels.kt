@@ -24,6 +24,9 @@ sealed interface AuthFailure {
     data object Network : AuthFailure
     data object Timeout : AuthFailure
     data object InvalidCredentials : AuthFailure
+    data class CredentialMismatch(val failureCount: Int) : AuthFailure
+    data object TwoFactorRequired : AuthFailure
+    data object UnrecognizedConfirmation : AuthFailure
     data object MalformedResponse : AuthFailure
     data object Storage : AuthFailure
     data object CaptchaRequired : AuthFailure
