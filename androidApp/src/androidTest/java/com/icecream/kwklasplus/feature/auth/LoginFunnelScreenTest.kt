@@ -17,6 +17,7 @@ import java.io.File
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -73,6 +74,38 @@ class LoginFunnelScreenTest {
         val submit = rule.onNodeWithTag("login_submit").fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue(error.top >= field.bottom)
         org.junit.Assert.assertTrue(error.bottom <= submit.top)
+    }
+
+    @Test
+    fun termsAreOnlyShownOnStudentIdStep() {
+        var state by mutableStateOf(funnelState(LoginFunnelStep.StudentId))
+        rule.setContent {
+            KlasPlusTheme { funnel(state, {}, onContinue = {}) }
+        }
+        rule.onNodeWithText("이용약관").assertIsDisplayed()
+        rule.runOnIdle { state = funnelState(LoginFunnelStep.Password) }
+        rule.onNodeWithText("이용약관").assertDoesNotExist()
+        rule.runOnIdle { state = funnelState(LoginFunnelStep.Agreements) }
+        rule.onNodeWithText("이용약관").assertDoesNotExist()
+        rule.onNodeWithText("시작하기").assertIsDisplayed()
+    }
+
+    @Test
+    fun appLockSwitchStaysVisibleAndBecomesReadOnlyAfterSetup() {
+        var state by mutableStateOf(funnelState(LoginFunnelStep.Agreements).copy(
+            settingsReady = true,
+            canConfigureAppLock = true,
+        ))
+        rule.setContent {
+            KlasPlusTheme {
+                funnel(state, {}, onContinue = {}, onConfigureAppLock = {
+                    state = state.copy(appLockEnabled = true, canConfigureAppLock = false)
+                })
+            }
+        }
+        val toggle = rule.onNodeWithTag("onboarding_app_lock_toggle")
+        toggle.assertIsEnabled().performClick()
+        toggle.assertIsDisplayed().assertIsOn().assertIsNotEnabled()
     }
 
     @Test
@@ -142,8 +175,6 @@ class LoginFunnelScreenTest {
         password = "",
         libraryPassword = "",
         libraryPhone = "",
-        privacyAccepted = false,
-        termsAccepted = false,
         error = null,
     )
 
@@ -162,8 +193,6 @@ class LoginFunnelScreenTest {
             onPasswordChange = { update(state.copy(password = it)) },
             onLibraryPasswordChange = { update(state.copy(libraryPassword = it)) },
             onLibraryPhoneChange = { update(state.copy(libraryPhone = it)) },
-            onPrivacyChange = { update(state.copy(privacyAccepted = it)) },
-            onTermsChange = { update(state.copy(termsAccepted = it)) },
             onContinue = onContinue,
             onConfigureNotifications = onConfigureNotifications,
             onConfigureAppLock = onConfigureAppLock,

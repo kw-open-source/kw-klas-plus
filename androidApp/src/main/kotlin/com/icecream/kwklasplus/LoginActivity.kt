@@ -38,8 +38,6 @@ class LoginActivity : AppCompatActivity() {
     private var funnelStep by mutableStateOf(LoginFunnelStep.StudentId)
     private var libraryPassword by mutableStateOf("")
     private var libraryPhone by mutableStateOf("")
-    private var privacyAccepted by mutableStateOf(false)
-    private var termsAccepted by mutableStateOf(false)
     private var canReturnToOnboarding = false
     private var funnelError by mutableStateOf<String?>(null)
     private var appLockEnabled by mutableStateOf(false)
@@ -187,8 +185,6 @@ class LoginActivity : AppCompatActivity() {
             funnelStep = LoginFunnelStep.Agreements
             onboardingVisible = false
         }
-        privacyAccepted = savedInstanceState?.getBoolean(STATE_PRIVACY_ACCEPTED) ?: false
-        termsAccepted = savedInstanceState?.getBoolean(STATE_TERMS_ACCEPTED) ?: false
         canReturnToOnboarding = savedInstanceState?.getBoolean(STATE_CAN_RETURN_TO_ONBOARDING) ?: false
         libraryPhone = (savedInstanceState?.getString(STATE_LIBRARY_PHONE)
             ?: appPreferences.getString(AppPrefs.LIBRARY_PHONE, "").orEmpty())
@@ -212,11 +208,9 @@ class LoginActivity : AppCompatActivity() {
                         password = password,
                         libraryPassword = libraryPassword,
                         libraryPhone = libraryPhone,
-                        privacyAccepted = privacyAccepted,
-                        termsAccepted = termsAccepted,
                         error = funnelError,
                         appLockEnabled = appLockEnabled,
-                        offerAppLock = settingsReady && !hasAppLockPin && !appLockEnabled,
+                        canConfigureAppLock = settingsReady && !hasAppLockPin && !appLockEnabled,
                         settingsReady = settingsReady,
                         settingsBusy = lockSetupBusy || notificationBusy,
                         deadlineNotificationsEnabled = deadlineNotificationsEnabled,
@@ -230,8 +224,6 @@ class LoginActivity : AppCompatActivity() {
                     },
                     onLibraryPasswordChange = { libraryPassword = it },
                     onLibraryPhoneChange = { value -> libraryPhone = value.filter { it in '0'..'9' } },
-                    onPrivacyChange = { privacyAccepted = it },
-                    onTermsChange = { termsAccepted = it },
                     onContinue = ::continueFunnel,
                     onConfigureNotifications = ::configureNotifications,
                     onDisableNotifications = ::disableNotifications,
@@ -345,11 +337,11 @@ class LoginActivity : AppCompatActivity() {
                 is CredentialPreparationResult.Success -> {
                     when (val login = appDependencies.loginUseCase(appDependencies.httpAuthDriver()).resume(result.credential)) {
                         is LoginResult.Authenticated -> {
+                            password = ""
                             if (!appPreferences.edit().putString(LoginFunnelStatus.KEY, LoginFunnelStatus.SETUP).commit()) {
                                 failAuthentication(AuthFailure.Storage)
                                 return@launch
                             }
-                            password = ""
                             AcademicWidgets.renderAll(this@LoginActivity)
                             funnelStep = LoginFunnelStep.Agreements
                             funnelError = null
@@ -393,8 +385,6 @@ class LoginActivity : AppCompatActivity() {
     private fun continueFunnel() {
         when (funnelStep) {
             LoginFunnelStep.StudentId -> if (studentId.length == LoginFunnelStatus.STUDENT_ID_LENGTH) {
-                privacyAccepted = true
-                termsAccepted = true
                 funnelStep = LoginFunnelStep.Password
             }
             LoginFunnelStep.Password -> submitLogin()
@@ -404,8 +394,6 @@ class LoginActivity : AppCompatActivity() {
                     funnelError = "설정 상태를 확인하지 못했어요. 다시 시도해 주세요."
                     return
                 }
-                privacyAccepted = true
-                termsAccepted = true
                 funnelError = null
                 funnelStep = LoginFunnelStep.Complete
                 finishFunnel()
@@ -502,7 +490,6 @@ class LoginActivity : AppCompatActivity() {
     private fun finishFunnel() {
         if (
             funnelStep != LoginFunnelStep.Complete ||
-            !privacyAccepted || !termsAccepted ||
             appPreferences.getString(LoginFunnelStatus.KEY, null) != LoginFunnelStatus.SETUP
         ) {
             funnelError = "설정 상태를 확인하지 못했어요. 다시 시도해 주세요."
@@ -536,8 +523,6 @@ class LoginActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_ONBOARDING_VISIBLE, onboardingVisible)
         outState.putString(STATE_STUDENT_ID, studentId)
-        outState.putBoolean(STATE_PRIVACY_ACCEPTED, privacyAccepted)
-        outState.putBoolean(STATE_TERMS_ACCEPTED, termsAccepted)
         outState.putBoolean(STATE_CAN_RETURN_TO_ONBOARDING, canReturnToOnboarding)
         outState.putString(STATE_FUNNEL_STEP, funnelStep.name)
         outState.putString(STATE_LIBRARY_PHONE, libraryPhone)
@@ -547,8 +532,6 @@ class LoginActivity : AppCompatActivity() {
     private companion object {
         const val STATE_ONBOARDING_VISIBLE = "onboarding_visible"
         const val STATE_STUDENT_ID = "student_id"
-        const val STATE_PRIVACY_ACCEPTED = "privacy_accepted"
-        const val STATE_TERMS_ACCEPTED = "terms_accepted"
         const val STATE_CAN_RETURN_TO_ONBOARDING = "can_return_to_onboarding"
         const val STATE_FUNNEL_STEP = "funnel_step"
         const val STATE_LIBRARY_PHONE = "library_phone_input"

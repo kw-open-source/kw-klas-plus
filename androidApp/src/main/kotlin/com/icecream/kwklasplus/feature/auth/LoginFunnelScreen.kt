@@ -104,11 +104,9 @@ internal data class LoginFunnelUiState(
     val password: String,
     val libraryPassword: String,
     val libraryPhone: String,
-    val privacyAccepted: Boolean,
-    val termsAccepted: Boolean,
     val error: String?,
     val appLockEnabled: Boolean = false,
-    val offerAppLock: Boolean = false,
+    val canConfigureAppLock: Boolean = false,
     val settingsReady: Boolean = false,
     val settingsBusy: Boolean = false,
     val deadlineNotificationsEnabled: Boolean = false,
@@ -122,8 +120,6 @@ internal fun LoginFunnelScreen(
     onPasswordChange: (String) -> Unit,
     onLibraryPasswordChange: (String) -> Unit,
     onLibraryPhoneChange: (String) -> Unit,
-    onPrivacyChange: (Boolean) -> Unit,
-    onTermsChange: (Boolean) -> Unit,
     onContinue: () -> Unit,
     onBack: () -> Unit,
     onSkipLibrary: () -> Unit,
@@ -389,12 +385,17 @@ internal fun LoginFunnelScreen(
                         }
                         LoginFunnelStep.Agreements -> {
                             FunnelHeading("거의 완료됐어요!", "더 안전하고 편리한 기능 사용을 위해 추가 설정이 필요해요. 지금 건너뛰어도 나중에 다시 설정할 수 있어요.")
-                            if (state.offerAppLock) {
-                                SetupSwitchCard("앱 잠금", "비밀번호와 생체인증으로 앱을 보호해요.", funnelCardColor, false, !state.settingsBusy) {
-                                    if (it) onConfigureAppLock()
-                                }
-                                Spacer(Modifier.height(12.dp))
-                            }
+                            SetupSwitchCard(
+                                title = "앱 잠금",
+                                detail = if (state.settingsReady && !state.canConfigureAppLock) {
+                                    "잠금 설정은 앱 설정에서 변경할 수 있어요."
+                                } else "비밀번호와 생체인증으로 앱을 보호해요.",
+                                cardColor = funnelCardColor,
+                                enabled = state.appLockEnabled,
+                                interactive = state.canConfigureAppLock && !state.settingsBusy,
+                                toggleTag = "onboarding_app_lock_toggle",
+                            ) { if (it) onConfigureAppLock() }
+                            Spacer(Modifier.height(12.dp))
                             SetupSwitchCard("곧 마감되는 할 일 알림", "마감이 얼마 남지 않은 할 일을 확인해 알림으로 알려드려요.", funnelCardColor, state.deadlineNotificationsEnabled, state.settingsReady && !state.settingsBusy) {
                                 if (it) onConfigureNotifications() else onDisableNotifications()
                             }
@@ -602,7 +603,15 @@ private fun LoginSecurityInfo(cardColor: Color) {
 }
 
 @Composable
-private fun SetupSwitchCard(title: String, detail: String, cardColor: Color, enabled: Boolean, interactive: Boolean, onChange: (Boolean) -> Unit) {
+private fun SetupSwitchCard(
+    title: String,
+    detail: String,
+    cardColor: Color,
+    enabled: Boolean,
+    interactive: Boolean,
+    toggleTag: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -618,6 +627,7 @@ private fun SetupSwitchCard(title: String, detail: String, cardColor: Color, ena
         }
         androidx.compose.material3.Switch(
             checked = enabled,
+            modifier = if (toggleTag == null) Modifier else Modifier.testTag(toggleTag),
             enabled = interactive,
             onCheckedChange = onChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(

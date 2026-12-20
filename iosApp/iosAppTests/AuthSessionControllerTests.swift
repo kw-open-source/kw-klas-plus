@@ -89,6 +89,20 @@ final class AuthSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .setup)
     }
 
+    func testLegacySetupCanCompleteWithoutSeparateConsent() {
+        let store = FakeFunnelStatusStore(value: "setup")
+        let controller = makeController(networkPath: FakeNetworkPathChecker(satisfied: true), funnelStatusStore: store)
+        controller.enterAuthenticated(initialDelayMillis: 0)
+
+        controller.finishFunnel()
+        XCTAssertEqual(store.read(), "setup")
+        controller.continueFunnel()
+        controller.finishFunnel()
+
+        XCTAssertEqual(store.read(), "complete")
+        XCTAssertEqual(controller.phase, .authenticated)
+    }
+
     func testBackFromPasswordStillReturnsToStudentId() {
         let controller = makeController(networkPath: FakeNetworkPathChecker(satisfied: true))
         controller.loginState.step = .password
@@ -133,7 +147,6 @@ final class AuthSessionControllerTests: XCTestCase {
     func testFunnelCannotFinishBeforeAuthentication() {
         let controller = makeController(networkPath: FakeNetworkPathChecker(satisfied: true))
         controller.loginState.step = .complete
-        controller.loginState.privacyAccepted = true
 
         controller.finishFunnel()
 
@@ -190,9 +203,11 @@ final class AuthSessionControllerTests: XCTestCase {
             funnelStatusStore: store
         )
 
+        controller.loginState.password = "volatile-input"
         controller.enterAuthenticated(initialDelayMillis: 0)
 
         XCTAssertEqual(controller.phase, .blocked(.storageFailure))
+        XCTAssertTrue(controller.loginState.password.isEmpty)
         XCTAssertEqual(store.read(), "authenticating")
     }
 
@@ -205,9 +220,7 @@ final class AuthSessionControllerTests: XCTestCase {
         controller.enterAuthenticated(initialDelayMillis: 0)
         XCTAssertEqual(controller.phase, .setup)
         XCTAssertEqual(controller.loginState.step, .agreements)
-        controller.loginState.step = .complete
-        controller.loginState.privacyAccepted = true
-        controller.loginState.termsAccepted = true
+        controller.continueFunnel()
 
         controller.finishFunnel()
 
@@ -224,8 +237,6 @@ final class AuthSessionControllerTests: XCTestCase {
         )
         controller.enterAuthenticated(initialDelayMillis: 0)
         controller.loginState.step = .complete
-        controller.loginState.privacyAccepted = true
-        controller.loginState.termsAccepted = true
         XCTAssertTrue(store.write("not_started"))
 
         controller.finishFunnel()
@@ -262,9 +273,7 @@ final class AuthSessionControllerTests: XCTestCase {
         XCTAssertEqual(controller.phase, .setup)
         XCTAssertEqual(defaults.string(forKey: "login_funnel_status"), "setup")
 
-        controller.loginState.step = .complete
-        controller.loginState.privacyAccepted = true
-        controller.loginState.termsAccepted = true
+        controller.continueFunnel()
         controller.finishFunnel()
 
         XCTAssertEqual(controller.phase, .authenticated)

@@ -45,7 +45,10 @@ struct LoginFunnelView: View {
     @State private var notificationBusy = false
     @State private var notificationError = ""
     @State private var errorOffset: CGFloat = 0
-    @State private var offerAppLock = false
+    @State private var appLockReady = false
+    @State private var hasAppLockPin = false
+
+    private var canConfigureAppLock: Bool { appLockReady && !hasAppLockPin && !appLockEnabled }
     @State private var notificationReady = false
     @State private var showPassword = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -172,7 +175,8 @@ struct LoginFunnelView: View {
             }
             if state.step == .appLock || state.step == .agreements {
                 appLockEnabled = appLock.store.isEnabled()
-                offerAppLock = !appLock.store.hasPassword() && !appLockEnabled
+                hasAppLockPin = appLock.store.hasPassword()
+                appLockReady = true
             }
             if state.step == .notifications || state.step == .agreements {
                 IosReminderRuntime.shared.readConsentState { consent in
@@ -363,11 +367,18 @@ struct LoginFunnelView: View {
     private var agreementsContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             heading("거의 완료됐어요!", "더 안전하고 편리한 기능 사용을 위해 추가 설정이 필요해요. 지금 건너뛰어도 나중에 다시 설정할 수 있어요.")
-            if offerAppLock {
-                setupToggle("앱 잠금", detail: "비밀번호와 생체인증으로 앱을 보호해요.", icon: "lock.shield", enabled: appLockEnabled) { enabled in
-                    if enabled { configureAppLock() }
-                }.disabled(appLockBusy)
+            setupToggle(
+                "앱 잠금",
+                detail: appLockReady && !canConfigureAppLock
+                    ? "잠금 설정은 앱 설정에서 변경할 수 있어요."
+                    : "비밀번호와 생체인증으로 앱을 보호해요.",
+                icon: "lock.shield",
+                enabled: appLockEnabled
+            ) { enabled in
+                if enabled { configureAppLock() }
             }
+            .disabled(!canConfigureAppLock || appLockBusy)
+            .accessibilityIdentifier("onboarding_app_lock_toggle")
             setupToggle("곧 마감되는 할 일 알림", detail: "마감이 얼마 남지 않은 할 일을 확인해 알림으로 알려드려요.", icon: "bell", enabled: deadlineNotificationsEnabled) { enabled in
                 if enabled { configureNotifications() }
                 else {
@@ -447,7 +458,7 @@ struct LoginFunnelView: View {
         appLock.presentOnboardingPasswordSetup { success in
             appLockBusy = false
             appLockEnabled = appLock.store.isEnabled()
-            offerAppLock = !appLock.store.hasPassword() && !appLockEnabled
+            hasAppLockPin = appLock.store.hasPassword()
             if success {
                 notificationError = ""
                 if state.step == .appLock && appLockEnabled { onContinue() }

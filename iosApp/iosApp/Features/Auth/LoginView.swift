@@ -11,8 +11,6 @@ struct LoginUiState: Equatable {
     var step: LoginFunnelStep = .studentId
     var libraryPassword: String = ""
     var libraryPhone: String = ""
-    var privacyAccepted: Bool = false
-    var termsAccepted: Bool = false
     var error: String? = nil
 
     var passwordFieldVisible: Bool { studentId.count == Self.studentIdLength }

@@ -29,6 +29,7 @@ private struct UserDefaultsFunnelStatusStore: FunnelStatusStoring {
     let dependencies: IosSharedDependencies
     private let key = "login_funnel_status"
 
+
     func read() -> String? { dependencies.stringPreference(key: key) }
     func write(_ value: String) -> Bool {
         dependencies.writeStringPreferenceVerified(key: key, value: value)
@@ -199,8 +200,6 @@ final class AuthSessionController: ObservableObject {
         switch loginState.step {
         case .studentId:
             guard loginState.studentId.count == LoginUiState.studentIdLength else { return }
-            loginState.privacyAccepted = true
-            loginState.termsAccepted = true
             loginState.step = .password
         case .password:
             submitLogin()
@@ -209,8 +208,6 @@ final class AuthSessionController: ObservableObject {
                 showToast("설정 상태를 확인하지 못했습니다. 다시 시도해 주세요.")
                 return
             }
-            loginState.privacyAccepted = true
-            loginState.termsAccepted = true
             loginState.step = .complete
         case .appLock, .notifications:
             guard phase == .setup, funnelStatusStore.read() == "setup" else {
@@ -291,7 +288,6 @@ final class AuthSessionController: ObservableObject {
 
     func finishFunnel() {
         guard phase == .setup, loginState.step == .complete,
-              loginState.privacyAccepted, loginState.termsAccepted,
               funnelStatusStore.read() == "setup" else {
             showToast("설정 상태를 확인하지 못했습니다. 다시 시도해 주세요.")
             return
@@ -506,6 +502,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     func enterAuthenticated(initialDelayMillis: Int64) {
+        loginState.password = ""
         var status = funnelStatusStore.read()
         if status == "authenticating" {
             guard funnelStatusStore.write("setup") else {
@@ -517,7 +514,6 @@ final class AuthSessionController: ObservableObject {
         if status == "setup" {
             loginState.step = .agreements
             loginState.onboardingVisible = false
-            loginState.password = ""
             if loginState.libraryPhone.isEmpty {
                 loginState.libraryPhone = (authRuntime.dependencies.stringPreference(key: "library_phone") ?? "")
                     .filter { ("0"..."9").contains($0) }
