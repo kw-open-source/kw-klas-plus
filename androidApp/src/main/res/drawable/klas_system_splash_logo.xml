@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="432dp" android:height="432dp"
+    android:viewportWidth="360" android:viewportHeight="360">
+    <group android:translateX="120" android:translateY="120" android:pivotX="60" android:pivotY="60">
+        <path android:name="k" android:fillColor="@color/splash_muted" android:pathData="M8.25,14 H99.55 L54,60 L99.55,106 H8.25 Z" />
+        <path android:name="plus" android:strokeColor="@color/splash_muted_plus" android:strokeWidth="11" android:strokeLineCap="round"
+            android:pathData="M87.5,46.5 V73.5 M74,60 H87.5" />
+        <path android:name="tip" android:strokeColor="@color/splash_muted_plus" android:strokeWidth="11" android:strokeLineCap="round"
+            android:pathData="M91,60 H101" />
+    </group>
+</vector>

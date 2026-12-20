@@ -17,15 +17,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.icecream.kwklasplus.core.auth.AuthFailure
+import com.icecream.kwklasplus.core.auth.LoginFailureNotices
+import com.icecream.kwklasplus.feature.auth.createLoginFailureDialog
 import com.icecream.kwklasplus.core.auth.CredentialPreparationResult
 import com.icecream.kwklasplus.core.auth.LoginResult
 import com.icecream.kwklasplus.core.auth.PlainPassword
-import com.icecream.kwklasplus.feature.auth.LoginScreen
 import com.icecream.kwklasplus.feature.auth.LoginFunnelScreen
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStep
 import com.icecream.kwklasplus.feature.auth.LoginFunnelUiState
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
-import com.icecream.kwklasplus.feature.auth.LoginUiState
 import com.icecream.kwklasplus.platform.navigation.openWebRoute
 import com.icecream.kwklasplus.ui.theme.KlasPlusTheme
 import kotlinx.coroutines.launch
@@ -44,16 +44,21 @@ class LoginActivity : AppCompatActivity() {
     private var funnelError by mutableStateOf<String?>(null)
     private var appLockEnabled by mutableStateOf(false)
     private var deadlineNotificationsEnabled by mutableStateOf(false)
-    private var lockSetupBusy = false
+    private var lockSetupBusy by mutableStateOf(false)
+    private var notificationBusy by mutableStateOf(false)
+    private var settingsReady by mutableStateOf(false)
+    private var hasAppLockPin by mutableStateOf(true)
 
     private val notificationSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         lifecycleScope.launch {
             try {
                 val state = appDependencies.reminders.consent.state()
                 deadlineNotificationsEnabled = state.enabled
+                notificationBusy = false
                 if (funnelStep == LoginFunnelStep.Notifications && state.status == "COMPLETED" && state.enabled) continueFunnel()
             } catch (cause: Exception) {
                 if (cause is CancellationException) throw cause
+                notificationBusy = false
                 funnelError = "알림 설정을 확인하지 못했어요. 다시 시도해 주세요."
             }
         }
@@ -63,11 +68,11 @@ class LoginActivity : AppCompatActivity() {
         lockSetupBusy = false
         lifecycleScope.launch {
             try {
-                if (result.resultCode == android.app.Activity.RESULT_OK && funnelStep == LoginFunnelStep.AppLock &&
+                if (result.resultCode == android.app.Activity.RESULT_OK && funnelStep in listOf(LoginFunnelStep.AppLock, LoginFunnelStep.Agreements) &&
                     AppLockManager.hasPassword(this@LoginActivity)) {
                     AppLockManager.setAppLockEnabled(this@LoginActivity, true)
                     appLockEnabled = AppLockManager.isAppLockEnabled(this@LoginActivity)
-                    if (appLockEnabled) continueFunnel()
+                    if (appLockEnabled && funnelStep == LoginFunnelStep.AppLock) continueFunnel()
                 }
                 refreshRecommendationSettings()
             } catch (cause: Exception) {
@@ -78,10 +83,13 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun refreshRecommendationSettings() {
+        settingsReady = false
         lifecycleScope.launch {
             try {
                 appLockEnabled = AppLockManager.isAppLockEnabled(this@LoginActivity)
+                hasAppLockPin = AppLockManager.hasPassword(this@LoginActivity)
                 deadlineNotificationsEnabled = appDependencies.reminders.consent.state().enabled
+                settingsReady = true
             } catch (cause: Exception) {
                 if (cause is CancellationException) throw cause
                 funnelError = "추천 설정을 확인하지 못했어요. 다시 시도해 주세요."
@@ -91,18 +99,18 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (funnelStep in listOf(LoginFunnelStep.AppLock, LoginFunnelStep.Notifications)) refreshRecommendationSettings()
+        if (funnelStep in listOf(LoginFunnelStep.AppLock, LoginFunnelStep.Notifications, LoginFunnelStep.Agreements)) refreshRecommendationSettings()
     }
 
     private fun configureAppLock() {
-        if (funnelStep != LoginFunnelStep.AppLock || lockSetupBusy ||
+        if (funnelStep !in listOf(LoginFunnelStep.AppLock, LoginFunnelStep.Agreements) || lockSetupBusy ||
             appPreferences.getString(LoginFunnelStatus.KEY, null) != LoginFunnelStatus.SETUP) return
         lockSetupBusy = true
         lifecycleScope.launch {
             try {
                 if (AppLockManager.hasPassword(this@LoginActivity)) {
                     lockSetupBusy = false
-                    if (funnelStep == LoginFunnelStep.AppLock) continueFunnel()
+                    refreshRecommendationSettings()
                     return@launch
                 }
                 lockSetup.launch(Intent(this@LoginActivity, LockActivity::class.java).putExtra("MODE", "SET"))
@@ -114,18 +122,39 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    private fun disableNotifications() {
+        if (notificationBusy) return
+        notificationBusy = true
+        lifecycleScope.launch {
+            try {
+                deadlineNotificationsEnabled = appDependencies.reminders.consent.request(false, ReminderSettingsUi { false }).enabled
+            } catch (cause: Exception) {
+                if (cause is CancellationException) throw cause
+                funnelError = "알림 설정을 변경하지 못했어요."
+            } finally {
+                notificationBusy = false
+            }
+        }
+    }
+
     private fun configureNotifications() {
-        if (funnelStep != LoginFunnelStep.Notifications ||
+        if (funnelStep !in listOf(LoginFunnelStep.Notifications, LoginFunnelStep.Agreements) ||
             appPreferences.getString(LoginFunnelStatus.KEY, null) != LoginFunnelStatus.SETUP) return
+        if (notificationBusy) return
+        notificationBusy = true
         lifecycleScope.launch {
             try {
                 val state = appDependencies.reminders.consent.request(true, ReminderSettingsUi { attempt ->
                     notificationSettings.launch(Intent(this@LoginActivity, DeadlineNotificationSettingsActivity::class.java).putExtra("consent_attempt", attempt))
                     true
                 })
-                if (!state.pending) funnelError = "알림 설정을 시작하지 못했어요. 다시 시도해 주세요."
+                if (!state.pending) {
+                    notificationBusy = false
+                    if (!state.enabled) funnelError = "알림 설정을 시작하지 못했어요. 다시 시도해 주세요."
+                }
             } catch (cause: Exception) {
                 if (cause is CancellationException) throw cause
+                notificationBusy = false
                 funnelError = "알림 설정을 시작하지 못했어요. 다시 시도해 주세요."
             }
         }
@@ -166,52 +195,13 @@ class LoginActivity : AppCompatActivity() {
 
         setContent {
             KlasPlusTheme {
-                if (onboardingVisible) LoginScreen(
-                    state = LoginUiState(
-                        onboardingVisible = onboardingVisible,
-                        studentId = studentId,
-                        password = password,
-                        agreementAccepted = false,
-                    ),
-                    onStartClick = { canReturnToOnboarding = true; onboardingVisible = false },
-                    onStudentIdChange = { value ->
-                        if (
-                            value.length <= LoginUiState.STUDENT_ID_LENGTH &&
-                            value.all(Char::isDigit)
-                        ) {
-                            studentId = value
-                        }
-                    },
-                    onPasswordChange = { password = it },
-                    onAgreementChange = {},
-                    onAgreementDetailsClick = {
-                        startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://blog.yuntae.in/11cfc9b9-3eca-8078-96a0-c41c4ca9cb8f"),
-                            ),
-                        )
-                    },
-                    onFindIdClick = {
-                        openWebRoute(
-                            "https://klas.kw.ac.kr/usr/cmn/login/modal/UserFindMemberNoPage.do",
-                            null,
-                        )
-                    },
-                    onFindPasswordClick = {
-                        openWebRoute(
-                            "https://klas.kw.ac.kr/usr/cmn/login/modal/UserFindPwdPage.do",
-                            null,
-                        )
-                    },
-                    onRegisterClick = {
-                        openWebRoute(
-                            "https://klas.kw.ac.kr/usr/cmn/login/modal/UserFrstModPwdPage.do",
-                            null,
-                        )
-                    },
-                    onLoginClick = ::submitLogin,
-                ) else LoginFunnelScreen(
+                androidx.compose.animation.Crossfade(targetState = onboardingVisible, label = "온보딩 전환") { showIntro ->
+                if (showIntro) {
+                    com.icecream.kwklasplus.feature.auth.OnboardingContent(
+                        onStartClick = { canReturnToOnboarding = true; onboardingVisible = false },
+                        autoAdvance = true,
+                    )
+                } else LoginFunnelScreen(
                     state = LoginFunnelUiState(
                         step = funnelStep,
                         studentId = studentId,
@@ -222,16 +212,25 @@ class LoginActivity : AppCompatActivity() {
                         termsAccepted = termsAccepted,
                         error = funnelError,
                         appLockEnabled = appLockEnabled,
+                        offerAppLock = settingsReady && !hasAppLockPin && !appLockEnabled,
+                        settingsReady = settingsReady,
+                        settingsBusy = lockSetupBusy || notificationBusy,
                         deadlineNotificationsEnabled = deadlineNotificationsEnabled,
                     ),
                     onStudentIdChange = ::updateStudentId,
-                    onPasswordChange = { password = it; funnelError = null },
+                    onPasswordChange = { value ->
+                        if (funnelStep == LoginFunnelStep.Password && value != password) {
+                            password = value
+                            funnelError = null
+                        }
+                    },
                     onLibraryPasswordChange = { libraryPassword = it },
                     onLibraryPhoneChange = { value -> libraryPhone = value.filter { it in '0'..'9' } },
                     onPrivacyChange = { privacyAccepted = it },
                     onTermsChange = { termsAccepted = it },
                     onContinue = ::continueFunnel,
                     onConfigureNotifications = ::configureNotifications,
+                    onDisableNotifications = ::disableNotifications,
                     onConfigureAppLock = ::configureAppLock,
                     onBack = ::backFunnel,
                     onSkipLibrary = {
@@ -254,9 +253,9 @@ class LoginActivity : AppCompatActivity() {
                     },
                     onFindId = { openWebRoute("https://klas.kw.ac.kr/usr/cmn/login/modal/UserFindMemberNoPage.do", null) },
                     onFindPassword = { openWebRoute("https://klas.kw.ac.kr/usr/cmn/login/modal/UserFindPwdPage.do", null) },
-                    onFinish = ::finishFunnel,
                     canReturnToOnboarding = canReturnToOnboarding,
                 )
+                }
             }
         }
 
@@ -289,49 +288,50 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    private fun openDemoHome() {
+        appDependencies.sessionKeepAlive.onSessionCleared()
+        if (!appPreferences.edit().clear().putBoolean("demo_session_active", true).putString(AppPrefs.KW_ID, com.icecream.kwklasplus.core.demo.DemoSession.ACCOUNT_ID)
+                .putString(LoginFunnelStatus.KEY, LoginFunnelStatus.COMPLETE).commit()) {
+            com.icecream.kwklasplus.core.demo.DemoSession.end()
+            failAuthentication(AuthFailure.Storage)
+            return
+        }
+        startActivity(Intent(this, HomeActivity::class.java))
+        finish()
+    }
+
     private fun submitLogin() {
         if (password.isEmpty()) return
         if (com.icecream.kwklasplus.core.demo.DemoSession.isDemoAccount(studentId)) {
             val accepted = com.icecream.kwklasplus.core.demo.DemoSession.begin(studentId, password)
-            password = ""
             if (!accepted) {
                 failLogin("학번 또는 비밀번호를 확인해 주세요.")
                 return
             }
-            appDependencies.sessionKeepAlive.onSessionCleared()
-            if (!appPreferences.edit().clear().putBoolean("demo_session_active", true).putString(AppPrefs.KW_ID, studentId)
-                    .putString(LoginFunnelStatus.KEY, LoginFunnelStatus.COMPLETE).commit()) {
-                com.icecream.kwklasplus.core.demo.DemoSession.end()
-                failLogin("로그인 상태를 저장하지 못했어요. 다시 시도해 주세요.")
-                return
-            }
-            startActivity(Intent(this, HomeActivity::class.java))
-            finish()
+            password = ""
+            openDemoHome()
             return
         }
-        if (studentId.length != LoginUiState.STUDENT_ID_LENGTH) {
+        if (studentId.length != LoginFunnelStatus.STUDENT_ID_LENGTH) {
             funnelError = "학번을 확인해 주세요."
             return
         }
         if (!appPreferences.edit().putString(LoginFunnelStatus.KEY, LoginFunnelStatus.AUTHENTICATING).commit()) {
-            funnelError = "로그인 상태를 저장하지 못했어요. 다시 시도해 주세요."
+            failAuthentication(AuthFailure.Storage)
             return
         }
         AcademicWidgets.renderAll(this)
         funnelStep = LoginFunnelStep.Authenticating
         val plainPassword = PlainPassword.of(password)
-        password = ""
         prepareCredential(studentId, plainPassword)
     }
 
     private fun updateStudentId(input: String) {
-        if (input.length > LoginUiState.STUDENT_ID_LENGTH || !input.all(Char::isDigit)) return
-        val shouldAdvance = LoginFunnelStatus.shouldAdvanceToPassword(studentId, input, funnelStep)
+        if (input.length > LoginFunnelStatus.STUDENT_ID_LENGTH || !input.all(Char::isDigit)) return
+        val advance = LoginFunnelStatus.shouldAdvanceToPassword(studentId, input, funnelStep)
         studentId = input
         funnelError = null
-        if (shouldAdvance) {
-            funnelStep = LoginFunnelStep.Password
-        }
+        if (advance) funnelStep = LoginFunnelStep.Password
     }
 
     private fun prepareCredential(id: String, plainPassword: PlainPassword) {
@@ -342,52 +342,60 @@ class LoginActivity : AppCompatActivity() {
                     when (val login = appDependencies.loginUseCase(appDependencies.httpAuthDriver()).resume(result.credential)) {
                         is LoginResult.Authenticated -> {
                             if (!appPreferences.edit().putString(LoginFunnelStatus.KEY, LoginFunnelStatus.SETUP).commit()) {
-                                failLogin("로그인 상태를 저장하지 못했어요. 다시 시도해 주세요.")
+                                failAuthentication(AuthFailure.Storage)
                                 return@launch
                             }
+                            password = ""
                             AcademicWidgets.renderAll(this@LoginActivity)
                             funnelStep = LoginFunnelStep.Agreements
                             funnelError = null
+                            refreshRecommendationSettings()
                         }
-                        is LoginResult.UserActionRequired -> failLogin(
-                            "KLAS에서 CAPTCHA 또는 임시 비밀번호 변경이 필요해요. 학교 사이트에서 조치를 마친 뒤 다시 시도해 주세요."
-                        )
-                        is LoginResult.Failed -> failLogin(authFailureMessage(login.failure))
+                        is LoginResult.UserActionRequired -> failAuthentication(login.failure)
+                        is LoginResult.Failed -> failAuthentication(login.failure, login.diagnosticSummary)
                     }
                 }
                 is CredentialPreparationResult.Failure -> {
-                    failLogin(authFailureMessage(result.failure))
+                    failAuthentication(result.failure)
                 }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                failLogin("KLAS 인증을 완료하지 못했어요. 다시 시도해 주세요.")
+                failAuthentication(AuthFailure.Network)
             }
         }
     }
 
-    private fun authFailureMessage(failure: AuthFailure): String = when (failure) {
-        AuthFailure.InvalidCredentials -> "학번 또는 비밀번호를 확인해 주세요."
-        AuthFailure.Timeout -> "요청 시간이 초과되었어요. 다시 시도해 주세요."
-        AuthFailure.MalformedResponse -> "KLAS 응답을 처리할 수 없어요."
-        AuthFailure.Storage -> "로그인 정보를 안전하게 저장하지 못했어요."
-        else -> "KLAS 인증에 실패했어요. 다시 시도해 주세요."
+    private fun failAuthentication(failure: AuthFailure, responseSummary: String? = null) {
+        if (isFinishing || isDestroyed) return
+        val notice = LoginFailureNotices.notice(failure, returning = false, responseSummary)
+        if (notice.credentialMismatch) {
+            failLogin(notice.message)
+        } else {
+            funnelStep = LoginFunnelStep.Password
+            funnelError = null
+            if (failure != AuthFailure.UserCancelled) {
+                createLoginFailureDialog(notice, close = {}).show()
+            }
+        }
     }
 
     private fun failLogin(message: String) {
-        password = ""
         funnelError = message
         funnelStep = LoginFunnelStep.Password
     }
 
     private fun continueFunnel() {
         when (funnelStep) {
-            LoginFunnelStep.StudentId -> if (studentId.length == LoginUiState.STUDENT_ID_LENGTH) {
+            LoginFunnelStep.StudentId -> if (studentId.length == LoginFunnelStatus.STUDENT_ID_LENGTH) {
+                privacyAccepted = true
+                termsAccepted = true
                 funnelStep = LoginFunnelStep.Password
             }
             LoginFunnelStep.Password -> submitLogin()
             LoginFunnelStep.Agreements -> {
+                if (lockSetupBusy || notificationBusy) return
                 if (appPreferences.getString(LoginFunnelStatus.KEY, null) != LoginFunnelStatus.SETUP) {
                     funnelError = "설정 상태를 확인하지 못했어요. 다시 시도해 주세요."
                     return
@@ -396,6 +404,7 @@ class LoginActivity : AppCompatActivity() {
                 termsAccepted = true
                 funnelError = null
                 funnelStep = LoginFunnelStep.Complete
+                finishFunnel()
             }
             LoginFunnelStep.AppLock, LoginFunnelStep.Notifications -> {
                 if (appPreferences.getString(LoginFunnelStatus.KEY, null) == LoginFunnelStatus.SETUP) {
@@ -431,7 +440,10 @@ class LoginActivity : AppCompatActivity() {
                 }
                 funnelStep
             }
-            LoginFunnelStep.Password -> LoginFunnelStep.StudentId
+            LoginFunnelStep.Password -> {
+                password = ""
+                LoginFunnelStep.StudentId
+            }
             LoginFunnelStep.Agreements -> LoginFunnelStep.Agreements
             LoginFunnelStep.AppLock -> LoginFunnelStep.Library
             LoginFunnelStep.Complete -> LoginFunnelStep.Agreements
@@ -499,14 +511,17 @@ class LoginActivity : AppCompatActivity() {
         }
         appDependencies.reminders.foreground()
         appDependencies.academicWidgets.foreground()
-        openMainActivity()
+        appDependencies.sessionKeepAlive.onSessionAvailable()
+        openHomeAfterSetup()
     }
 
-    private fun openMainActivity() {
+    private fun openHomeAfterSetup() {
         password = ""
         libraryPassword = ""
+        startActivity(WidgetNavigation.forward(intent, Intent(this, HomeActivity::class.java)).putExtra("onboarding_complete", true))
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         finish()
-        startActivity(WidgetNavigation.forward(intent, Intent(this, MainActivity::class.java)))
     }
 
     override fun onDestroy() {

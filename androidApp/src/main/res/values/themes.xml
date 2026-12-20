@@ -79,4 +79,9 @@
     <style name="Theme.KWQRCheckin.AppWidgetContainer" parent="Theme.KWQRCheckin.AppWidgetContainerParent">
         <item name="appWidgetPadding">0dp</item>
     </style>
+    <style name="Theme.KWQRCheckin.Launch" parent="Theme.KWQRCheckin">
+        <item name="android:windowBackground">@drawable/klas_launch_background</item>
+        <item name="android:statusBarColor">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
+    </style>
 </resources>

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="transparent">#00000000</color>
+    <!-- + 획이 겹쳐도 같은 농도가 되도록 배경에 40%로 합성한 색 -->
+    <color name="splash_muted_plus">#BBBBBB</color>
+    <color name="splash_muted">#66555555</color>
+    <color name="splash_background">#FFFFFF</color>
     <color name="klas_inverse_button_content">#561D27</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
@@ -145,4 +149,6 @@
     <color name="md_theme_surfaceContainer_highContrast">#FCEAEA</color>
     <color name="md_theme_surfaceContainerHigh_highContrast">#F6E4E5</color>
     <color name="md_theme_surfaceContainerHighest_highContrast">#F0DEDF</color>
+    <color name="splash_burgundy">#8B2232</color>
+    <color name="splash_coral">#D97A82</color>
 </resources>

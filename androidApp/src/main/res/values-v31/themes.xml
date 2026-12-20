@@ -9,4 +9,13 @@
         <item name="appWidgetRadius">@android:dimen/system_app_widget_background_radius</item>
         <item name="appWidgetInnerRadius">@android:dimen/system_app_widget_inner_radius</item>
     </style>
+    <style name="Theme.KWQRCheckin.Launch" parent="Theme.KWQRCheckin">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:statusBarColor">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/klas_system_splash_animated</item>
+        <item name="android:windowSplashScreenAnimationDuration">760</item>
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+    </style>
 </resources>

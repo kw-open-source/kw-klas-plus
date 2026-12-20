@@ -163,6 +163,7 @@
             android:windowSoftInputMode="adjustResize"/>
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.KWQRCheckin.Launch"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation"
             android:exported="true">
             <intent-filter>

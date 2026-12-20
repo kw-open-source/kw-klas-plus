@@ -1,0 +1,28 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:drawable="@drawable/klas_system_splash_logo">
+    <target android:name="k">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillColor" android:valueType="colorType"
+                android:valueFrom="@color/splash_muted" android:valueTo="@color/splash_burgundy"
+                android:startOffset="0" android:duration="440"
+                android:interpolator="@interpolator/splash_color" />
+        </aapt:attr>
+    </target>
+    <target android:name="plus">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="strokeColor" android:valueType="colorType"
+                android:valueFrom="@color/splash_muted_plus" android:valueTo="@color/splash_burgundy"
+                android:startOffset="220" android:duration="380"
+                android:interpolator="@interpolator/splash_color" />
+        </aapt:attr>
+    </target>
+    <target android:name="tip">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="strokeColor" android:valueType="colorType"
+                android:valueFrom="@color/splash_muted_plus" android:valueTo="@color/splash_coral"
+                android:startOffset="420" android:duration="340"
+                android:interpolator="@interpolator/splash_color" />
+        </aapt:attr>
+    </target>
+</animated-vector>

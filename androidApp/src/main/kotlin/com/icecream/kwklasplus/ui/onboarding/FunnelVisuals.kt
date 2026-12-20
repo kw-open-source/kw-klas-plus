@@ -3,6 +3,7 @@ package com.icecream.kwklasplus.ui.onboarding
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,7 +28,6 @@ internal enum class FunnelArtwork { Login, Password, Library, Lock, Notification
 @Composable
 internal fun FunnelGlow(modifier: Modifier = Modifier) {
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.tertiary
     val drift = if (ValueAnimator.areAnimatorsEnabled()) {
         val transition = rememberInfiniteTransition(label = "funnel-glow")
         val value by transition.animateFloat(-0.18f, 0.18f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow-drift")
@@ -38,7 +38,7 @@ internal fun FunnelGlow(modifier: Modifier = Modifier) {
         val center = Offset(size.width * (0.3f + drift), 0f)
         drawCircle(Brush.radialGradient(listOf(primary.copy(alpha = 0.18f), Color.Transparent), center, size.width * 0.7f), size.width * 0.7f, center)
         val other = Offset(size.width * (0.85f - drift), size.height * 0.15f)
-        drawCircle(Brush.radialGradient(listOf(secondary.copy(alpha = 0.12f), Color.Transparent), other, size.width * 0.5f), size.width * 0.5f, other)
+        drawCircle(Brush.radialGradient(listOf(Color.Cyan.copy(alpha = 0.10f), Color.Transparent), other, size.width * 0.5f), size.width * 0.5f, other)
     }
 }
 
@@ -84,7 +84,7 @@ internal fun DeadlineNotificationPreview() {
     val entrance = remember { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(Unit) { entrance.animateTo(1f, tween(if (motion) 550 else 0)) }
     Box(Modifier.fillMaxWidth().height(338.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.width(160.dp).height(328.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(30.dp))) {
+        Box(Modifier.width(160.dp).height(328.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(30.dp)).border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(30.dp))) {
             Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp).width(58.dp).height(6.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), CircleShape))
         }
         Surface(Modifier.fillMaxWidth().padding(horizontal = 6.dp).graphicsLayer { alpha = entrance.value; translationY = (1f - entrance.value) * 24f }, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {

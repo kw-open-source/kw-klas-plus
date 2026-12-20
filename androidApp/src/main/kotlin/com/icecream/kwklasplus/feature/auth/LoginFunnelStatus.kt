@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import com.icecream.kwklasplus.core.legacy.LegacyPreferenceKeys
 
 internal object LoginFunnelStatus {
+    const val STUDENT_ID_LENGTH = 10
     const val KEY = "login_funnel_status"
     const val NOT_STARTED = "not_started"
     const val AUTHENTICATING = "authenticating"
@@ -32,6 +33,6 @@ internal object LoginFunnelStatus {
 
     fun shouldAdvanceToPassword(previousId: String, nextId: String, step: LoginFunnelStep): Boolean =
         step == LoginFunnelStep.StudentId &&
-            previousId.length < LoginUiState.STUDENT_ID_LENGTH &&
-            nextId.length == LoginUiState.STUDENT_ID_LENGTH
+            previousId.length < STUDENT_ID_LENGTH &&
+            nextId.length == STUDENT_ID_LENGTH
 }

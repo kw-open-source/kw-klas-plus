@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
+import androidx.compose.foundation.background
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.SharedPreferences
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.annotation.DrawableRes
 import androidx.annotation.Nullable
 import androidx.appcompat.app.AppCompatActivity
@@ -232,6 +234,8 @@ class HomeActivity : AppCompatActivity() {
     lateinit var onBackPressedCallback: OnBackPressedCallback
     var main: View? = null
     private var isInitialPageLoading by mutableStateOf(true)
+    private var isInitialVisualStatePending = false
+    private var webContentAttached by mutableStateOf(false)
     private var backPressedTime: Long = 0L
     private var originalBrightness: Float = -1f
     var isIdCardModalActive: Boolean = false
@@ -342,6 +346,7 @@ class HomeActivity : AppCompatActivity() {
         lockPortraitOnPhone()
 
         appUpdateManager = AppUpdateManagerFactory.create(this)
+        installHomeContent()
         lifecycleScope.launch {
             val sessionId = restoreSessionId() ?: return@launch
             sessionIdForOtherClass = sessionId
@@ -349,17 +354,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun startHome(sessionId: String) {
-        webView = AppWebView(this)
-        webViewContainer = FrameLayout(this).apply {
-            addView(
-                webView,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                ),
-            )
-        }
+    private fun installHomeContent() {
         val darkTheme = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge(
             navigationBarStyle = if (darkTheme) {
@@ -373,13 +368,31 @@ class HomeActivity : AppCompatActivity() {
             KlasPlusTheme {
                 val density = LocalDensity.current
                 Box(Modifier.fillMaxSize()) {
-                    ComposePlatformViewHost(
+                    if (webContentAttached) ComposePlatformViewHost(
                         contentView = webViewContainer,
-                        isLoading = isInitialPageLoading,
+                        isLoading = false,
                         contentTag = "compose_web_view",
                         applyImePadding = false,
                         drawBehindNavigationBar = true,
                     )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isInitialPageLoading,
+                        enter = androidx.compose.animation.EnterTransition.None,
+                        exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(240)),
+                        modifier = Modifier.zIndex(1f),
+                    ) {
+                        if (intent.getBooleanExtra("onboarding_complete", false)) {
+                            androidx.compose.foundation.layout.Column(
+                                modifier = Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                            ) {
+                                com.icecream.kwklasplus.feature.auth.CompletionLoadingContent()
+                            }
+                        } else {
+                            com.icecream.kwklasplus.feature.startup.AuthenticationLoadingScreen("홈 피드를 불러오는 중", playEntrance = false)
+                        }
+                    }
                     if (!isInitialPageLoading && currentTab.isNotEmpty() && !isOpenWebViewBottomSheet && !isSearchOverlayOpen &&
                         !isIdCardModalActive && bottomNavigationSize.height > 0 &&
                         (contextualSetup.suggestion != SetupSuggestion.Library || currentTab == "menu") &&
@@ -397,6 +410,20 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun startHome(sessionId: String) {
+        webView = AppWebView(this)
+        webViewContainer = FrameLayout(this).apply {
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        webContentAttached = true
         main = findViewById(android.R.id.content)
         calendarBottomSheetImeCoordinator = main?.let { root ->
             CalendarBottomSheetImeCoordinator(
@@ -409,10 +436,9 @@ class HomeActivity : AppCompatActivity() {
                 },
             )
         }
-        initSubjectList(sessionId)
         initLoadingDialog()
+        initSubjectList(sessionId)
         ContextualSetup.recordLaunch(appPreferences)
-        if (appPreferences.getInt(ContextualSetup.LAUNCH_COUNT, 0) >= 2) offerSetup(SetupSuggestion.AppLock)
         showLibrarySettingsIfRequested()
 
         // Play In-app Update
@@ -536,6 +562,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun showLoading() {
+        if (isInitialPageLoading) return
         if (!loadingDialog.isShowing) {
             try {
                 loadingDialog.show()
@@ -877,12 +904,25 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    private fun revealInitialWebContent() {
+        if (isViewportSyncDisposed || !isInitialPageLoading) return
+        isInitialPageLoading = false
+        hideLoading()
+    }
+
     private fun completeWebViewportSync() {
         if (isViewportSyncDisposed) return
         webView.invalidate()
         webView.executeWebScript(KlasWebAutomationScripts.notifyViewportChanged())
-        isInitialPageLoading = false
-        hideLoading()
+        if (isInitialPageLoading && !isInitialVisualStatePending) {
+            isInitialVisualStatePending = true
+            webView.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) = revealInitialWebContent()
+            })
+            webViewContainer.postDelayed(::revealInitialWebContent, 1_000L)
+        } else if (!isInitialPageLoading) {
+            hideLoading()
+        }
         isViewportSyncInProgress = false
         if (isViewportSyncPending) {
             isViewportSyncPending = false
@@ -929,7 +969,6 @@ class HomeActivity : AppCompatActivity() {
             val codec = DeadlinesWebCodec()
             when (result) {
                 is DeadlinesResult.Success -> {
-                    offerSetup(SetupSuggestion.Notifications)
                     sendDeadlineFeed("READY", codec.encode(result.subjects), ::isCurrent)
                 }
                 is DeadlinesResult.PartialSuccess -> {
@@ -955,7 +994,14 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun initSubjectList(sessionId: String) {
-        fetchSubjectList(sessionId) { terms ->
+        fetchSubjectList(sessionId, onFailure = { message ->
+            MaterialAlertDialogBuilder(this)
+                .setMessage(message)
+                .setPositiveButton("다시 시도") { _, _ -> initSubjectList(sessionId) }
+                .setNegativeButton("닫기") { _, _ -> finish() }
+                .setCancelable(false)
+                .show()
+        }) { terms ->
             runOnUiThread {
                 val listSize = terms.size
                 if (listSize == 0) {
@@ -1210,7 +1256,11 @@ class HomeActivity : AppCompatActivity() {
         openLectureRoute(subjID, subjName, yearHakgi, sessionId)
     }
 
-    private fun fetchSubjectList(sessionId: String, callback: (List<String>) -> Unit) {
+    private fun fetchSubjectList(
+        sessionId: String,
+        onFailure: ((String) -> Unit)? = null,
+        callback: (List<String>) -> Unit,
+    ) {
         lifecycleScope.launch {
             when (
                 val result = appDependencies.academicRepository.fetchSelectedTerm(
@@ -1228,11 +1278,12 @@ class HomeActivity : AppCompatActivity() {
                 else -> {
                     loadingDialog.dismiss()
                     hideLoading()
-                    Toast.makeText(
-                        this@HomeActivity,
-                        "수강과목 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    val message = "수강과목 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요."
+                    if (onFailure != null) {
+                        onFailure(message)
+                    } else {
+                        Toast.makeText(this@HomeActivity, message, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }

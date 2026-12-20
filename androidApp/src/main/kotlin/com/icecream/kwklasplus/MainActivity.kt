@@ -1,15 +1,18 @@
 package com.icecream.kwklasplus
 
+import android.animation.ValueAnimator
 import android.content.Context
 import com.icecream.kwklasplus.widget.WidgetNavigation
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
@@ -19,16 +22,21 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.icecream.kwklasplus.core.auth.AuthFailure
+import com.icecream.kwklasplus.core.auth.LoginFailureNotices
+import com.icecream.kwklasplus.feature.auth.createLoginFailureDialog
 import com.icecream.kwklasplus.core.auth.LoginResult
 import com.icecream.kwklasplus.core.auth.StoredCredential
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
 import com.icecream.kwklasplus.core.session.SessionLeaseResult
 import com.icecream.kwklasplus.feature.startup.AuthenticationLoadingScreen
 import com.icecream.kwklasplus.ui.theme.KlasPlusTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : AppCompatActivity() {
 
+    private val entranceFinished = CompletableDeferred<Unit>()
     private var loadingMessage by mutableStateOf("로그인 중")
     private val handler = Handler(Looper.getMainLooper())
     private var loadingHintRunnable: Runnable? = null
@@ -38,11 +46,32 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView ->
+                val duration = splashView.iconAnimationDuration?.toMillis() ?: 0L
+                val start = splashView.iconAnimationStart?.toEpochMilli()
+                val remaining = if (start != null && ValueAnimator.areAnimatorsEnabled()) {
+                    (start + duration - System.currentTimeMillis()).coerceIn(0L, duration)
+                } else {
+                    0L
+                }
+                splashView.postDelayed({
+                    splashView.remove()
+                    entranceFinished.complete(Unit)
+                }, remaining)
+            }
+        }
+        enableEdgeToEdge()
         setContent {
             KlasPlusTheme {
                 AuthenticationLoadingScreen(
                     message = loadingMessage,
+                    playEntrance = savedInstanceState == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
+                    onEntranceFinished = {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) entranceFinished.complete(Unit)
+                    },
                 )
+
             }
         }
 
@@ -56,20 +85,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         lockPortraitOnPhone()
+        lifecycleScope.launch { routeFromSplash() }
+    }
 
+    private suspend fun awaitSplashExit() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // 시스템 시작 화면이 생략되면 종료 콜백도 오지 않는다.
+            withTimeoutOrNull(1000L) { entranceFinished.await() }
+        } else {
+            entranceFinished.await()
+        }
+    }
+
+    private suspend fun routeFromSplash() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
+            awaitSplashExit()
             startActivity(Intent(this, HomeActivity::class.java))
-            finish()
+            finishSplashForHome()
             return
         }
 
         if (LoginFunnelStatus.blocksHome(appPreferences.getString(LoginFunnelStatus.KEY, null))) {
-            finish()
-            startActivity(WidgetNavigation.forward(intent, Intent(this, LoginActivity::class.java)))
+            openLoginFromSplash()
             return
         }
 
         if (!isNetworkConnected()) {
+            awaitSplashExit()
             var builder = MaterialAlertDialogBuilder(this)
             builder
                 .setTitle("네트워크 연결 오류")
@@ -82,34 +124,46 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        lifecycleScope.launch {
-            initializeAuthentication()
-        }
+        initializeAuthentication()
+    }
+
+    private suspend fun openLoginFromSplash() {
+        awaitSplashExit()
+        val destination = WidgetNavigation.forward(intent, Intent(this, LoginActivity::class.java))
+        val transition = android.app.ActivityOptions.makeCustomAnimation(this, android.R.anim.fade_in, 0)
+        startActivity(destination, transition.toBundle())
+        finish()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun finishSplashForHome() {
+        overridePendingTransition(0, 0)
+        finish()
     }
 
     private suspend fun initializeAuthentication() {
         if (LoginFunnelStatus.blocksHome(appPreferences.getString(LoginFunnelStatus.KEY, null))) {
-            finish()
-            startActivity(WidgetNavigation.forward(intent, Intent(this, LoginActivity::class.java)))
+            openLoginFromSplash()
             return
         }
         val credential = runCatching { appDependencies.credentialStore.load() }.getOrNull()
         if (credential == null) {
-            finish()
-            startActivity(WidgetNavigation.forward(intent, Intent(this, LoginActivity::class.java)))
+            openLoginFromSplash()
             return
         }
         when (val leaseResult = appDependencies.sessionLeaseManager.maintain()) {
             is SessionLeaseResult.Active -> {
                 appDependencies.sessionKeepAlive.onSessionAvailable(leaseResult.nextCheckAfterMillis)
                 isHomeStarted = true
+                awaitSplashExit()
                 startActivity(WidgetNavigation.forward(intent, Intent(this, HomeActivity::class.java)))
-                finish()
+                finishSplashForHome()
                 return
             }
             SessionLeaseResult.Expired, SessionLeaseResult.Missing -> Unit
             is SessionLeaseResult.Retry -> {
-                showLoginFailedDialog {
+                awaitSplashExit()
+                showAuthenticationFailure(AuthFailure.Network) {
                     lifecycleScope.launch { initializeAuthentication() }
                 }
                 return
@@ -125,6 +179,7 @@ class MainActivity : AppCompatActivity() {
             val driver = appDependencies.httpAuthDriver()
             val result = appDependencies.loginUseCase(driver).resume(credential)
             cancelLoginTimers()
+            awaitSplashExit()
             when (result) {
                 is LoginResult.Authenticated -> {
                     if (isHomeStarted) return@launch
@@ -132,13 +187,10 @@ class MainActivity : AppCompatActivity() {
                     isHomeStarted = true
                     appDependencies.sessionKeepAlive.onSessionAvailable()
                     startActivityWithLock(WidgetNavigation.forward(intent, Intent(this@MainActivity, HomeActivity::class.java)))
-                    finish()
+                    finishSplashForHome()
                 }
-                is LoginResult.UserActionRequired -> showSecurityActionRequiredDialog()
-                is LoginResult.Failed -> when (result.failure) {
-                    AuthFailure.InvalidCredentials -> showInvalidCredentialDialog(null)
-                    else -> showLoginFailedDialog { authenticate(credential) }
-                }
+                is LoginResult.UserActionRequired -> showAuthenticationFailure(result.failure) { authenticate(credential) }
+                is LoginResult.Failed -> showAuthenticationFailure(result.failure, result.diagnosticSummary) { authenticate(credential) }
             }
         }
     }
@@ -160,72 +212,14 @@ class MainActivity : AppCompatActivity() {
         loadingHintRunnable = null
     }
 
-    private fun showLoginFailedDialog(retry: () -> Unit) {
-        if (isFinishing || isDestroyed || errorDialog != null) {
-            return
-        }
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("로그인 실패")
-            .setMessage("알 수 없는 오류로 인해 로그인에 실패했어요. 먼저 기기의 네트워크 상태가 불안정한지 확인 후 다시 시도해보세요. 어쩌면 전체적인 서버 장애가 발생했을 수도 있어요. 이 경우 담당자가 빠르게 대응하고 있을거예요.")
-            .setNeutralButton("앱 종료") { _, _ ->
-                lifecycleScope.launch {
-                    appDependencies.sessionKeepAlive.onSessionCleared()
-                    appDependencies.sessionCoordinator.expire()
-                    runCatching { appDependencies.credentialStore.clear() }
-                    appPreferences.edit().clear().apply()
-                    finish()
-                }
-            }
-            .setNegativeButton("서버 상태 확인") { _, _ ->
-                val browserIntent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse(AppUrls.STATUS)
-                )
-                startActivity(browserIntent)
-                finish()
-            }
-            .setPositiveButton("다시 시도") { _, _ ->
-                if (!isFinishing && !isDestroyed) {
-                    retry()
-                }
-            }
-            .setCancelable(false)
-            .create()
-        errorDialog = dialog
-        dialog.setOnDismissListener { if (errorDialog === dialog) errorDialog = null }
-        dialog.show()
-    }
-
-    private fun showInvalidCredentialDialog(message: String?) {
+    private fun showAuthenticationFailure(failure: AuthFailure, responseSummary: String? = null, retry: () -> Unit) {
         if (isFinishing || isDestroyed || errorDialog != null) return
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("로그인 실패")
-            .setMessage(message ?: "학번 또는 비밀번호를 확인한 후 다시 로그인해주세요.")
-            .setPositiveButton("확인") { _, _ ->
-                finish()
-                startActivity(WidgetNavigation.forward(intent, Intent(this@MainActivity, LoginActivity::class.java)))
-            }
-            .setCancelable(false)
-            .create()
-        errorDialog = dialog
-        dialog.setOnDismissListener { if (errorDialog === dialog) errorDialog = null }
-        dialog.show()
-    }
-
-    private fun showSecurityActionRequiredDialog() {
-        if (isFinishing || isDestroyed || errorDialog != null) return
-
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("로그인 실패")
-            .setMessage("임시 비밀번호 변경, CAPTCHA 입력 또는 2차 인증이 필요해요. 계정 보안을 위해 KLAS 웹사이트에서 먼저 로그인하신 후 다시 시도해 주세요.")
-            .setPositiveButton("브라우저 열기") { _, _ ->
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AppUrls.KLAS_BASE))
-                startActivity(intent)
-                finish()
-            }
-            .setNegativeButton("종료") { _, _ -> finish() }
-            .setCancelable(false)
-            .create()
+        val notice = LoginFailureNotices.notice(failure, returning = true, responseSummary)
+        val dialog = createLoginFailureDialog(
+            notice,
+            close = { lifecycleScope.launch { openLoginFromSplash() } },
+            retry = retry.takeIf { notice.diagnosticSummary != null },
+        )
         errorDialog = dialog
         dialog.setOnDismissListener { if (errorDialog === dialog) errorDialog = null }
         dialog.show()

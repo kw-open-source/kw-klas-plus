@@ -29,26 +29,12 @@ class LoginFunnelScreenTest {
     @get:Rule val rule = createComposeRule()
 
     @Test
-    fun completionEntersHomeAfterDelayWithoutCta() {
-        var finished = 0
-        rule.mainClock.autoAdvance = false
+    fun completionShowsLoadingWithoutCta() {
         rule.setContent {
-            KlasPlusTheme {
-                LoginFunnelScreen(
-                    state = funnelState(LoginFunnelStep.Complete),
-                    onStudentIdChange = {}, onPasswordChange = {}, onLibraryPasswordChange = {}, onLibraryPhoneChange = {},
-                    onPrivacyChange = {}, onTermsChange = {}, onContinue = {}, onConfigureAppLock = {}, onConfigureNotifications = {},
-                    onBack = {}, onSaveLibrary = {}, onSkipLibrary = {}, onPrivacyDetails = {}, onTermsDetails = {}, onFindId = {}, onFindPassword = {}, onFinish = { finished++ },
-                )
-            }
+            KlasPlusTheme { funnel(funnelState(LoginFunnelStep.Complete), {}, onContinue = {}) }
         }
-        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("login_submit").assertDoesNotExist()
-        rule.mainClock.advanceTimeBy(1_800)
-        rule.runOnIdle { org.junit.Assert.assertEquals(0, finished) }
-        rule.mainClock.advanceTimeBy(400)
-        rule.runOnIdle { org.junit.Assert.assertEquals(1, finished) }
-        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("모든 준비가 끝났어요").assertIsDisplayed()
     }
 
     @Test
@@ -56,10 +42,8 @@ class LoginFunnelScreenTest {
         rule.setContent {
             KlasPlusTheme { funnel(funnelState(LoginFunnelStep.StudentId), {}, onContinue = {}) }
         }
-        val description = rule.onNodeWithText("로그인 정보는 이 기기에서 학교 KLAS 서버로 직접 전달되며 KLAS+ 서버에 저장되지 않아요.")
-            .fetchSemanticsNode().boundsInRoot
-        val link = rule.onNodeWithTag("login_security_link")
-        org.junit.Assert.assertTrue(link.fetchSemanticsNode().boundsInRoot.top >= description.bottom)
+        rule.onNodeWithTag("login_security_link").assertDoesNotExist()
+        rule.onNodeWithText("로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.").assertIsDisplayed()
     }
 
     @Test
@@ -190,7 +174,6 @@ class LoginFunnelScreenTest {
             onTermsDetails = {},
             onFindId = {},
             onFindPassword = {},
-            onFinish = {},
         )
     }
 }

@@ -148,10 +148,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         }
-        lifecycleScope.launch {
-            try { contextualSetup.offer(SetupSuggestion.AppLock, AppLockManager.isAppLockEnabled(this@SettingsActivity)) }
-            catch (cause: Exception) { if (cause is kotlinx.coroutines.CancellationException) throw cause }
-        }
+
         val bridgeDelegate = SettingsBridgeDelegate(this)
         webView.configureAppWebView(
             allowFileAccess = true,
