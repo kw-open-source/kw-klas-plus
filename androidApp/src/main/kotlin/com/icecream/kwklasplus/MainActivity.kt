@@ -46,7 +46,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (savedInstanceState != null) {
+            entranceFinished.complete(Unit)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashView ->
                 val duration = splashView.iconAnimationDuration?.toMillis() ?: 0L
                 val start = splashView.iconAnimationStart?.toEpochMilli()

@@ -30,6 +30,7 @@ import com.icecream.kwklasplus.platform.navigation.openWebRoute
 import com.icecream.kwklasplus.ui.theme.KlasPlusTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 
 class LoginActivity : AppCompatActivity() {
     private var onboardingVisible by mutableStateOf(true)
@@ -45,6 +46,8 @@ class LoginActivity : AppCompatActivity() {
     private var lockSetupBusy by mutableStateOf(false)
     private var notificationBusy by mutableStateOf(false)
     private var settingsReady by mutableStateOf(false)
+    private var settingsRefreshFailed by mutableStateOf(false)
+    private var settingsRefreshJob: Job? = null
     private var hasAppLockPin by mutableStateOf(true)
 
     private val notificationSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -83,8 +86,10 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun refreshRecommendationSettings() {
+        settingsRefreshJob?.cancel()
         settingsReady = false
-        lifecycleScope.launch {
+        settingsRefreshFailed = false
+        settingsRefreshJob = lifecycleScope.launch {
             try {
                 appLockEnabled = AppLockManager.isAppLockEnabled(this@LoginActivity)
                 hasAppLockPin = AppLockManager.hasPassword(this@LoginActivity)
@@ -92,7 +97,7 @@ class LoginActivity : AppCompatActivity() {
                 settingsReady = true
             } catch (cause: Exception) {
                 if (cause is CancellationException) throw cause
-                funnelError = "추천 설정을 확인하지 못했어요. 다시 시도해 주세요."
+                settingsRefreshFailed = true
             }
         }
     }
@@ -212,6 +217,7 @@ class LoginActivity : AppCompatActivity() {
                         appLockEnabled = appLockEnabled,
                         canConfigureAppLock = settingsReady && !hasAppLockPin && !appLockEnabled,
                         settingsReady = settingsReady,
+                        settingsRefreshFailed = settingsRefreshFailed,
                         settingsBusy = lockSetupBusy || notificationBusy,
                         deadlineNotificationsEnabled = deadlineNotificationsEnabled,
                     ),
@@ -227,6 +233,7 @@ class LoginActivity : AppCompatActivity() {
                     onContinue = ::continueFunnel,
                     onConfigureNotifications = ::configureNotifications,
                     onDisableNotifications = ::disableNotifications,
+                    onRetrySettings = ::refreshRecommendationSettings,
                     onConfigureAppLock = ::configureAppLock,
                     onBack = ::backFunnel,
                     onSkipLibrary = {

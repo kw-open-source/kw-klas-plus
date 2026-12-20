@@ -322,8 +322,7 @@ final class HomeCoordinator: ObservableObject {
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
             guard let self, let holder, self.homeHolder === holder,
                   holder.navigationGeneration == generation, !self.hasPresentedHome else { return }
-            self.entryRenderTimedOut = true
-            self.isPageLoading = false
+            self.failEntryRender()
         }
     }
 
@@ -339,12 +338,21 @@ final class HomeCoordinator: ObservableObject {
         ) { [weak self, weak holder] result in
             guard let self, let holder, self.homeHolder === holder,
                   holder.navigationGeneration == generation, !self.entryRenderTimedOut,
-                  case .ready = holder.navigationState.loadPhase,
-                  case .success = result else { return }
+                  case .ready = holder.navigationState.loadPhase else { return }
+            guard case .success = result else {
+                self.failEntryRender()
+                return
+            }
             self.entryRenderTimeout?.cancel()
             self.hasPresentedHome = true
             self.isPageLoading = false
         }
+    }
+
+    private func failEntryRender() {
+        entryRenderTimeout?.cancel()
+        entryRenderTimedOut = true
+        isPageLoading = false
     }
 
     func injectHomePageLoad() {

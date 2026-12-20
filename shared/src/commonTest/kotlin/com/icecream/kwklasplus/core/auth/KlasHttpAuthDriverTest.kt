@@ -124,7 +124,8 @@ class KlasHttpAuthDriverTest {
         assertEquals(AuthFailure.UnrecognizedConfirmation, unknown.failure)
         val summary = unknown.diagnosticSummary
         assertEquals(
-            "LoginSecurity.do: HTTP 200, publicKey present\n" +
+            "LoginForm.do: HTTP 200\n" +
+                "LoginSecurity.do: HTTP 200, publicKey present\n" +
                 "LoginCaptcha.do: HTTP 200, count=0\n" +
                 "LoginConfirm.do: HTTP 200, errorCount=1, fieldErrors=1, gradAt=false",
             summary,
@@ -157,9 +158,14 @@ class KlasHttpAuthDriverTest {
                 Response(successConfirmation()),
             ),
         )
-        assertFailure(
-            WebAuthResult.Failure(AuthFailure.Network),
-            resultFor(Response("unavailable", status = HttpStatusCode.ServiceUnavailable)),
+        val initialFailure = resultFor(
+            Response("private response", status = HttpStatusCode.ServiceUnavailable),
+        ) as WebAuthResult.Failure
+        assertEquals(AuthFailure.Network, initialFailure.failure)
+        assertEquals(
+            "LoginForm.do: HTTP 503\nLoginSecurity.do: not reached\n" +
+                "LoginCaptcha.do: not reached\nLoginConfirm.do: not reached",
+            initialFailure.diagnosticSummary,
         )
     }
 
@@ -172,7 +178,8 @@ class KlasHttpAuthDriverTest {
         ) as WebAuthResult.Failure
         assertEquals(AuthFailure.Network, failure.failure)
         assertEquals(
-            "LoginSecurity.do: HTTP 200, publicKey present\n" +
+            "LoginForm.do: HTTP 200\n" +
+                "LoginSecurity.do: HTTP 200, publicKey present\n" +
                 "LoginCaptcha.do: HTTP 503\n" +
                 "LoginConfirm.do: not reached",
             failure.diagnosticSummary,
@@ -194,6 +201,11 @@ class KlasHttpAuthDriverTest {
         ).authenticate(credential())
 
         assertFailure(WebAuthResult.Failure(AuthFailure.Timeout), result)
+        assertEquals(
+            "LoginForm.do: no response\nLoginSecurity.do: not reached\n" +
+                "LoginCaptcha.do: not reached\nLoginConfirm.do: not reached",
+            (result as WebAuthResult.Failure).diagnosticSummary,
+        )
         client.close()
         cookies.close()
     }

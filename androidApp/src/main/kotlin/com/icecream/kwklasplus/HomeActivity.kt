@@ -1293,14 +1293,14 @@ class HomeActivity : AppCompatActivity() {
         callback: (List<String>) -> Unit,
     ) {
         lifecycleScope.launch {
-            when (
-                val result = appDependencies.academicRepository.fetchSelectedTerm(
-                    SecretValue.of(sessionId),
-                    KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(this@HomeActivity)),
-                    savedValue = null,
-                    allowFallback = false,
-                )
-            ) {
+            val result = appDependencies.academicRepository.fetchSelectedTerm(
+                SecretValue.of(sessionId),
+                KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(this@HomeActivity)),
+                savedValue = null,
+                allowFallback = false,
+            )
+            if (isFinishing || isDestroyed) return@launch
+            when (result) {
                 is AcademicTermsResult.Selected -> callback(result.availableTerms)
                 AcademicTermsResult.SessionExpired -> {
                     loadingDialog.dismiss()

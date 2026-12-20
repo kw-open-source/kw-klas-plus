@@ -6,6 +6,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.icecream.kwklasplus.core.auth.LoginFailureNotice
 import com.icecream.kwklasplus.core.auth.LoginFailureNotices
@@ -31,9 +33,13 @@ internal fun AppCompatActivity.createLoginFailureDialog(
     } else {
         builder.setPositiveButton("확인") { _, _ -> close() }
     }
-    notice.diagnosticSummary?.let { summary ->
-        builder.setNeutralButton(LoginFailureNotices.CONTACT) { _, _ ->
-            MaterialAlertDialogBuilder(this)
+    val summary = notice.diagnosticSummary ?: return builder.create()
+    builder.setNeutralButton(LoginFailureNotices.CONTACT, null)
+    val dialog = builder.create()
+    dialog.setOnShowListener {
+        val contact = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+        contact.setOnClickListener {
+            val confirmation = MaterialAlertDialogBuilder(this)
                 .setTitle(LoginFailureNotices.SUPPORT_TITLE)
                 .setMessage(LoginFailureNotices.SUPPORT_MESSAGE)
                 .setPositiveButton(LoginFailureNotices.OPEN_EMAIL) { _, _ ->
@@ -41,15 +47,23 @@ internal fun AppCompatActivity.createLoginFailureDialog(
                         "mailto:${LoginFailureNotices.SUPPORT_EMAIL}" +
                             "?subject=${Uri.encode("KLAS+ 로그인 문의")}&body=${Uri.encode(summary)}",
                     )
+                    dialog.dismiss()
                     openLoginHelp(uri)
                     close()
                 }
-                .setNegativeButton("취소") { _, _ -> close() }
-                .setCancelable(false)
-                .show()
+                .setNegativeButton("취소", null)
+                .create()
+            lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onDestroy(owner: LifecycleOwner) {
+                    confirmation.dismiss()
+                }
+            }.also { observer ->
+                confirmation.setOnDismissListener { lifecycle.removeObserver(observer) }
+            })
+            confirmation.show()
         }
     }
-    return builder.create()
+    return dialog
 }
 
 private fun AppCompatActivity.openLoginHelp(uri: Uri) {

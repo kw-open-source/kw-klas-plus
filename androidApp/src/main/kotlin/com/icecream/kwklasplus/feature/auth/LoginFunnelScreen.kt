@@ -108,6 +108,7 @@ internal data class LoginFunnelUiState(
     val appLockEnabled: Boolean = false,
     val canConfigureAppLock: Boolean = false,
     val settingsReady: Boolean = false,
+    val settingsRefreshFailed: Boolean = false,
     val settingsBusy: Boolean = false,
     val deadlineNotificationsEnabled: Boolean = false,
 )
@@ -132,6 +133,7 @@ internal fun LoginFunnelScreen(
     onConfigureNotifications: () -> Unit = {},
     onConfigureAppLock: () -> Unit = {},
     onDisableNotifications: () -> Unit = {},
+    onRetrySettings: () -> Unit = {},
 ) {
     val step = state.step
     val focusManager = LocalFocusManager.current
@@ -331,7 +333,11 @@ internal fun LoginFunnelScreen(
                                     label = { Text("비밀번호") },
                                     visualTransformation = if (revealed && !authenticating) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
-                                        IconButton(onClick = { revealed = !revealed }, modifier = Modifier.padding(end = 4.dp)) {
+                                        IconButton(
+                                            onClick = { revealed = !revealed },
+                                            enabled = !authenticating,
+                                            modifier = Modifier.padding(end = 4.dp),
+                                        ) {
                                             Icon(
                                                 imageVector = if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                                 contentDescription = if (revealed) "비밀번호 숨기기" else "비밀번호 표시",
@@ -398,6 +404,10 @@ internal fun LoginFunnelScreen(
                             Spacer(Modifier.height(12.dp))
                             SetupSwitchCard("곧 마감되는 할 일 알림", "마감이 얼마 남지 않은 할 일을 확인해 알림으로 알려드려요.", funnelCardColor, state.deadlineNotificationsEnabled, state.settingsReady && !state.settingsBusy) {
                                 if (it) onConfigureNotifications() else onDisableNotifications()
+                            }
+                            if (state.settingsRefreshFailed) {
+                                Text("추천 설정을 확인하지 못했어요.", color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = onRetrySettings) { Text("다시 시도") }
                             }
                             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         }

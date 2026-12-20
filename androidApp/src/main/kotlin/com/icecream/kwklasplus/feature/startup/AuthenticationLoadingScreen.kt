@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -18,7 +17,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
@@ -38,8 +36,7 @@ fun AuthenticationLoadingScreen(
     playEntrance: Boolean = true,
     onEntranceFinished: () -> Unit = {},
 ) {
-    val isDark = isSystemInDarkTheme()
-    val backgroundColor = if (isDark) Color(0xFF121214) else Color.White
+    val backgroundColor = colorResource(R.color.splash_background)
 
     Surface(
         modifier = modifier.fillMaxSize(),

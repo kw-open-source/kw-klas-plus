@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!--
     Having themes.xml for night-v31 because of the priority order of the resource qualifiers.
     -->
@@ -15,7 +15,7 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/klas_system_splash_animated</item>
         <item name="android:windowSplashScreenAnimationDuration">760</item>
-        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="33">icon_preferred</item>
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>
     </style>
 </resources>

@@ -84,7 +84,7 @@ struct StartupRootView: View {
                 openLoginSupportEmail(summary)
                 dismissLoginFailure()
             }
-            Button("취소", role: .cancel) { dismissLoginFailure() }
+            Button("취소", role: .cancel) { supportSummary = nil }
         } message: { _ in
             Text(LoginFailureNotices.shared.SUPPORT_MESSAGE)
         }

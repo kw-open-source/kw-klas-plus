@@ -294,7 +294,9 @@ struct LoginFunnelView: View {
                     text: Binding(
                         get: { state.password },
                         set: { value in
-                            guard state.step == .password, focusedField == .password, value != state.password else { return }
+                            guard state.step == .password, value != state.password else { return }
+                            // 필드 전환이 포커스 밖에서 보낸 빈 값은 편집으로 처리하지 않는다.
+                            guard !value.isEmpty || focusedField == .password else { return }
                             state.password = value
                             state.error = nil
                         }

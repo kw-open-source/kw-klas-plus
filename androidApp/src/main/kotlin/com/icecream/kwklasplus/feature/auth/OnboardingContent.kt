@@ -1,6 +1,7 @@
 package com.icecream.kwklasplus.feature.auth
 
 import androidx.activity.compose.BackHandler
+import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -169,6 +170,10 @@ internal fun OnboardingContent(
     val badgeColor = if (isDark) Color(0xFFF7A6B9) else Color(0xFF9B2140)
     val pagerState = rememberPagerState(pageCount = { onboardingSlides.size })
     val scope = rememberCoroutineScope()
+    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    suspend fun moveToPage(page: Int) {
+        if (motionEnabled) pagerState.animateScrollToPage(page) else pagerState.scrollToPage(page)
+    }
 
     val currentSlide = onboardingSlides[pagerState.currentPage]
     val animatedGlowColor by animateColorAsState(
@@ -187,9 +192,9 @@ internal fun OnboardingContent(
         label = "onboarding_glow_y",
     )
 
-    LaunchedEffect(pagerState.settledPage, autoAdvance) {
+    LaunchedEffect(pagerState.settledPage, autoAdvance, motionEnabled) {
         val page = pagerState.settledPage
-        if (autoAdvance && page < onboardingSlides.lastIndex) {
+        if (autoAdvance && motionEnabled && page < onboardingSlides.lastIndex) {
             delay(5_000)
             pagerState.animateScrollToPage(page + 1)
         }
@@ -197,7 +202,7 @@ internal fun OnboardingContent(
 
     BackHandler(enabled = pagerState.currentPage > 0) {
         scope.launch {
-            pagerState.animateScrollToPage(pagerState.currentPage - 1)
+            moveToPage(pagerState.currentPage - 1)
         }
     }
 
@@ -357,7 +362,7 @@ internal fun OnboardingContent(
                                 )
                                 .clickable {
                                     scope.launch {
-                                        pagerState.animateScrollToPage(index)
+                                        moveToPage(index)
                                     }
                                 },
                         )

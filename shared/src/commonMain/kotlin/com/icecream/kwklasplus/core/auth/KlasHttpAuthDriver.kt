@@ -42,6 +42,7 @@ internal class KlasHttpAuthDriver(
         val elapsed = TimeSource.Monotonic.markNow()
         var stage = DiagnosticStage.LOGIN_PAGE
         val responses = linkedMapOf(
+            "LoginForm.do" to "not reached",
             "LoginSecurity.do" to "not reached",
             "LoginCaptcha.do" to "not reached",
             "LoginConfirm.do" to "not reached",
@@ -61,9 +62,11 @@ internal class KlasHttpAuthDriver(
             return WebAuthResult.Failure(failure, summary)
         }
         return try {
+            responses["LoginForm.do"] = "no response"
             val loginPage = client.get(KlasUrls.KLAS_LOGIN) {
                 header(HttpHeaders.UserAgent, USER_AGENT)
             }
+            responses["LoginForm.do"] = "HTTP ${loginPage.status.value}"
             if (!loginPage.status.isSuccess()) return failed(AuthFailure.Network, loginPage.status.value)
 
             stage = DiagnosticStage.LOGIN_SECURITY

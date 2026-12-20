@@ -44,9 +44,11 @@ private struct SplashMark: UIViewRepresentable {
         private let plus = CAShapeLayer()
         private let tip = CAShapeLayer()
         private var started = false
+        private var dark = false
         private var completion: (() -> Void)?
 
         func configure(dark: Bool, animate: Bool, finished: @escaping () -> Void) {
+            self.dark = dark
             let brand = UIColor(Color(hex: dark ? 0xA22B3D : 0x8B2232))
             let coral = UIColor(Color(hex: dark ? 0xE3838B : 0xD97A82))
             CATransaction.begin()
@@ -82,7 +84,6 @@ private struct SplashMark: UIViewRepresentable {
             tip.lineWidth = plus.lineWidth
             guard !started else { return }
             started = true
-            let dark = traitCollection.userInterfaceStyle == .dark
             let muted = UIColor(white: dark ? 0.8 : 1.0 / 3, alpha: 0.4)
             let mutedPlus = UIColor(Color(hex: dark ? 0x656464 : 0xBBB7B6))
             CATransaction.begin()
