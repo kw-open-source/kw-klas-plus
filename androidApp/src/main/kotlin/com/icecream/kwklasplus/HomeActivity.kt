@@ -95,6 +95,7 @@ import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 import com.icecream.kwklasplus.core.academic.AcademicSubject
 import com.icecream.kwklasplus.core.academic.AcademicTermKey
+import com.icecream.kwklasplus.core.academic.AcademicTermSelector
 import com.icecream.kwklasplus.core.academic.AcademicTermsResult
 import com.icecream.kwklasplus.core.diagnostics.*
 import com.icecream.kwklasplus.core.academic.DeadlinesResult
@@ -1053,8 +1054,7 @@ class HomeActivity : AppCompatActivity() {
 
                 val selection = terms.firstOrNull { it == savedYearHakgi } ?: terms.first()
 
-                // 학기 정보 변동 시 학기선택 모달 자동으로 띄우기
-                if (!savedYearHakgiList.isNullOrEmpty() && yearHakgiList.joinToString("&") != savedYearHakgiList) {
+                if (AcademicTermSelector.hasNewTerm(savedYearHakgiList, terms)) {
                     openYearHakgiBottomSheetDialog(true)
                 }
 

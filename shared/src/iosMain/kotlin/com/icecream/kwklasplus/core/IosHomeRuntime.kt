@@ -3,6 +3,7 @@ package com.icecream.kwklasplus.core
 import com.icecream.kwklasplus.core.academic.AcademicSubject
 import com.icecream.kwklasplus.core.academic.AcademicTermDisplay
 import com.icecream.kwklasplus.core.academic.AcademicTermKey
+import com.icecream.kwklasplus.core.academic.AcademicTermSelector
 import com.icecream.kwklasplus.core.academic.AcademicTermsResult
 import com.icecream.kwklasplus.core.academic.DeadlinesResult
 import com.icecream.kwklasplus.core.academic.DeadlinesWebCodec
@@ -161,7 +162,7 @@ class IosHomeRuntime(
                 dependencies.writeStringPreference(LegacyPreferenceKeys.YEAR_HAKGI_LIST, joined)
                 dependencies.writeStringPreference(LegacyPreferenceKeys.YEAR_HAKGI, yearHakgi)
                 academicWidgets?.refreshIdentity()
-                val promptChange = !savedList.isNullOrBlank() && joined != savedList
+                val promptChange = AcademicTermSelector.hasNewTerm(savedList, termsResult.availableTerms)
                 val (timetableJson, deadlineJson) = coroutineScope {
                     val timetable = async { fetchTimetable(session, agent, yearHakgi) }
                     val deadlines = async {

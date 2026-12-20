@@ -49,6 +49,13 @@ data class AcademicTermSelection(
 )
 
 object AcademicTermSelector {
+    fun hasNewTerm(savedList: String?, availableTerms: List<String>): Boolean {
+        val savedTerms = savedList.orEmpty().split('&').mapNotNull(AcademicTermKey::parse).toSet()
+        return savedTerms.isNotEmpty() && availableTerms.any { value ->
+            AcademicTermKey.parse(value)?.let { it !in savedTerms } == true
+        }
+    }
+
     fun select(terms: List<AcademicTerm>, savedValue: String?): AcademicTermSelection? {
         if (terms.isEmpty()) return null
         val index = savedValue
