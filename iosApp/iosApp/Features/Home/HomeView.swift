@@ -7,7 +7,6 @@ struct HomeView: View {
     var fromOnboarding = false
     @State private var enteredHome = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var entryReady = false
     @State private var containerTabBarHeight: CGFloat?
 
     var body: some View {
@@ -17,22 +16,27 @@ struct HomeView: View {
             } else {
                 webSurface
             }
-            if !coordinator.isPageLoading, case let .failed(_, category) = holder.navigationState.loadPhase {
+            if coordinator.entryRenderTimedOut {
+                HomeFailureView(message: "홈 화면을 준비하지 못했어요. 다시 시도해 주세요.") {
+                    coordinator.reloadCurrentTab()
+                }
+            } else if !coordinator.isPageLoading, case let .failed(_, category) = holder.navigationState.loadPhase {
                 HomeFailureView(
                     message: HomeCoordinator.pageLoadFailureMessage(for: category),
                     onRetry: { coordinator.reloadCurrentTab() }
                 )
             }
-            if coordinator.isPageLoading || !entryReady {
+            if coordinator.isPageLoading {
                 if enteredHome { KlasLoadingView(message: "불러오는 중") }
-                else {
-                    HomeEntryLoadingView(fromOnboarding: fromOnboarding)
+                else if !fromOnboarding {
+                    HomeEntryLoadingView(fromOnboarding: false)
                         .transition(.opacity)
                         .zIndex(1)
                 }
             }
 
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: coordinator.isPageLoading)
         .webSurfaceTopBackground(dimmedBy: holder)
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .bottom) {
@@ -61,11 +65,7 @@ struct HomeView: View {
         }
         .task(id: coordinator.isPageLoading) {
             if coordinator.isPageLoading { return }
-            if !enteredHome {
-                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
-            }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
-                entryReady = true
+            if case .ready = holder.navigationState.loadPhase, !coordinator.entryRenderTimedOut {
                 enteredHome = true
             }
         }
@@ -80,11 +80,11 @@ struct HomeView: View {
     }
 
     private var isTabBarHidden: Bool {
-        coordinator.isPageLoading || !entryReady || coordinator.isWebBottomSheetOpen || coordinator.isSearchOverlayOpen
+        coordinator.isPageLoading || coordinator.entryRenderTimedOut || coordinator.isWebBottomSheetOpen || coordinator.isSearchOverlayOpen
     }
 
     private var isWebAccessibilityHidden: Bool {
-        coordinator.isPageLoading || !entryReady
+        coordinator.isPageLoading || coordinator.entryRenderTimedOut
             || coordinator.showYearHakgiPicker
             || coordinator.showOptionsMenu
             || coordinator.showDatePicker

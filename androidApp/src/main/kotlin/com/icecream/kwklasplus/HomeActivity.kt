@@ -234,7 +234,8 @@ class HomeActivity : AppCompatActivity() {
     lateinit var onBackPressedCallback: OnBackPressedCallback
     var main: View? = null
     private var isInitialPageLoading by mutableStateOf(true)
-    private var isInitialVisualStatePending = false
+    private val initialHomeEntry = HomeEntryReadiness()
+    private var initialHomeTimeout: kotlinx.coroutines.Job? = null
     private var webContentAttached by mutableStateOf(false)
     private var backPressedTime: Long = 0L
     private var originalBrightness: Float = -1f
@@ -605,6 +606,7 @@ class HomeActivity : AppCompatActivity() {
             "calendar" -> setupCalendarWebViewClient()
             else -> setupDefaultWebViewClient()
         }
+        if (isInitialPageLoading) beginInitialHomeNavigation()
         webView.loadUrl(url)
         webView.executeWebScript(
             LegacyWebScripts.setLocalStorage("currentYearHakgi", yearHakgi),
@@ -736,6 +738,7 @@ class HomeActivity : AppCompatActivity() {
                 favicon: android.graphics.Bitmap?
             ) {
                 super.onPageStarted(view, url, favicon)
+                if (isInitialPageLoading && url != null && url.isTrustedAppWebUrl()) beginInitialHomeNavigation()
                 url?.let { webSurface?.onPageStarted(it) }
                 showLoading()
             }
@@ -773,6 +776,7 @@ class HomeActivity : AppCompatActivity() {
                 favicon: android.graphics.Bitmap?
             ) {
                 super.onPageStarted(view, url, favicon)
+                if (isInitialPageLoading && url != null && url.isTrustedAppWebUrl()) beginInitialHomeNavigation()
                 url?.let { webSurface?.onPageStarted(it) }
             }
 
@@ -803,6 +807,7 @@ class HomeActivity : AppCompatActivity() {
                 favicon: android.graphics.Bitmap?
             ) {
                 super.onPageStarted(view, url, favicon)
+                if (isInitialPageLoading && url != null && url.isTrustedAppWebUrl()) beginInitialHomeNavigation()
                 url?.let { webSurface?.onPageStarted(it) }
                 showLoading()
             }
@@ -858,7 +863,34 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun finishWebPageLoad() {
+        initialHomeEntry.documentFinished()
         requestWebViewportSync()
+    }
+
+    internal fun onHomeBridgeContentReady() {
+        if (!isInitialPageLoading) return
+        initialHomeEntry.bridgeReady()
+        if (initialHomeEntry.canRequestVisualState) requestWebViewportSync()
+    }
+
+    private fun beginInitialHomeNavigation() {
+        if (initialHomeEntry.failed) return
+        val generation = initialHomeEntry.beginNavigation()
+        initialHomeTimeout?.cancel()
+        initialHomeTimeout = lifecycleScope.launch {
+            kotlinx.coroutines.delay(20_000)
+            if (initialHomeEntry.fail(generation) && !isFinishing && !isDestroyed) {
+                MaterialAlertDialogBuilder(this@HomeActivity)
+                    .setMessage("홈 화면을 준비하지 못했어요. 다시 시도해 주세요.")
+                    .setPositiveButton("다시 시도") { _, _ ->
+                        initialHomeEntry.beginNavigation()
+                        reloadCurrentTab()
+                    }
+                    .setNegativeButton("닫기") { _, _ -> finish() }
+                    .setCancelable(false)
+                    .show()
+            }
+        }
     }
 
     private fun requestWebViewportSync() {
@@ -904,23 +936,22 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun revealInitialWebContent() {
-        if (isViewportSyncDisposed || !isInitialPageLoading) return
-        isInitialPageLoading = false
-        hideLoading()
-    }
-
     private fun completeWebViewportSync() {
         if (isViewportSyncDisposed) return
         webView.invalidate()
         webView.executeWebScript(KlasWebAutomationScripts.notifyViewportChanged())
-        if (isInitialPageLoading && !isInitialVisualStatePending) {
-            isInitialVisualStatePending = true
-            webView.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
-                override fun onComplete(requestId: Long) = revealInitialWebContent()
-            })
-            webViewContainer.postDelayed(::revealInitialWebContent, 1_000L)
-        } else if (!isInitialPageLoading) {
+        if (isInitialPageLoading) {
+            initialHomeEntry.requestVisualState()?.let { generation ->
+                webView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (isViewportSyncDisposed || !initialHomeEntry.visualStateReady(requestId)) return
+                        initialHomeTimeout?.cancel()
+                        isInitialPageLoading = false
+                        hideLoading()
+                    }
+                })
+            }
+        } else {
             hideLoading()
         }
         isViewportSyncInProgress = false
@@ -1598,6 +1629,7 @@ class HomeBridgeDelegate(private val homeActivity: HomeActivity) {
                 ),
             )
             homeActivity.injectDataIntoWebView()
+            homeActivity.onHomeBridgeContentReady()
         }
     }
 

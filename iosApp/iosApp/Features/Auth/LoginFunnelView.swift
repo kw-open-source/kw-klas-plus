@@ -84,8 +84,7 @@ struct LoginFunnelView: View {
             }
 
             if state.step == .complete {
-                completeContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Color.clear
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -149,7 +148,14 @@ struct LoginFunnelView: View {
         .padding(.vertical, 16)
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { ZStack(alignment: .top) { KlasTheme.background.ignoresSafeArea(); FunnelGlow() } }
+        .background {
+            if state.step != .complete {
+                ZStack(alignment: .top) { KlasTheme.background.ignoresSafeArea(); FunnelGlow() }
+            }
+        }
+        .overlay {
+            if state.step == .complete { completeContent }
+        }
         .foregroundStyle(KlasTheme.onBackground)
         .onChange(of: state.step) { step in
             if step == .authenticating {

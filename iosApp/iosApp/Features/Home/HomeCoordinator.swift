@@ -54,6 +54,13 @@ final class HomeCoordinator: ObservableObject {
     @Published private(set) var bootstrapPhase: HomeBootstrapPhase = .loading
     @Published private(set) var homeHolder: WebViewHolder?
     @Published var isPageLoading = true
+    @Published private(set) var entryRenderTimedOut = false
+    private var hasPresentedHome = false
+    var isWaitingForFirstHomeRender: Bool { isPageLoading && !hasPresentedHome }
+    private var entryNavigationGeneration: Int?
+    private var entryBridgeGeneration: Int?
+    private var entryRenderGeneration: Int?
+    private var entryRenderTimeout: Task<Void, Never>?
     @Published private(set) var refreshPhase: HomeRefreshPhase = .idle
     @Published var isWebBottomSheetOpen = false
     let contextualSetup: ContextualSetup
@@ -251,6 +258,7 @@ final class HomeCoordinator: ObservableObject {
         guard let holder = homeHolder else { return }
         let tab = currentTab.isEmpty ? "feed" : currentTab
         currentTab = tab
+        if !hasPresentedHome { entryRenderTimedOut = false }
         if usingOverlay {
             refreshPhase = .loadingPage
         } else {
@@ -272,9 +280,14 @@ final class HomeCoordinator: ObservableObject {
                 injectHomePageLoad()
             }
         case .failed:
+            entryRenderTimeout?.cancel()
             refreshPhase = .idle
             isPageLoading = false
-        case .idle, .loading, .disposed:
+        case .loading:
+            if !hasPresentedHome, let holder = homeHolder {
+                observeEntryNavigation(holder)
+            }
+        case .idle, .disposed:
             break
         }
     }
@@ -290,12 +303,57 @@ final class HomeCoordinator: ObservableObject {
         }
     }
 
+    func homeBridgeDidLoad() {
+        guard let holder = homeHolder else { return }
+        if !hasPresentedHome {
+            observeEntryNavigation(holder)
+            entryBridgeGeneration = holder.navigationGeneration
+        }
+        injectHomePageLoad()
+    }
+
+    private func observeEntryNavigation(_ holder: WebViewHolder) {
+        let generation = holder.navigationGeneration
+        guard generation != entryNavigationGeneration else { return }
+        entryNavigationGeneration = generation
+        entryRenderTimedOut = false
+        entryRenderTimeout?.cancel()
+        entryRenderTimeout = Task { @MainActor [weak self, weak holder] in
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            guard let self, let holder, self.homeHolder === holder,
+                  holder.navigationGeneration == generation, !self.hasPresentedHome else { return }
+            self.entryRenderTimedOut = true
+            self.isPageLoading = false
+        }
+    }
+
+    private func awaitEntryRender(_ holder: WebViewHolder) {
+        observeEntryNavigation(holder)
+        let generation = holder.navigationGeneration
+        guard entryBridgeGeneration == generation, entryRenderGeneration != generation,
+              !entryRenderTimedOut, case .ready = holder.navigationState.loadPhase else { return }
+        entryRenderGeneration = generation
+        holder.webView.callAsyncJavaScript(
+            "await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return true;",
+            arguments: [:], in: nil, in: .page
+        ) { [weak self, weak holder] result in
+            guard let self, let holder, self.homeHolder === holder,
+                  holder.navigationGeneration == generation, !self.entryRenderTimedOut,
+                  case .ready = holder.navigationState.loadPhase,
+                  case .success = result else { return }
+            self.entryRenderTimeout?.cancel()
+            self.hasPresentedHome = true
+            self.isPageLoading = false
+        }
+    }
+
     func injectHomePageLoad() {
         guard let holder = homeHolder, let token = sessionToken else { return }
         currentTab = Self.homeTab(fromUrl: holder.webView.url?.absoluteString ?? "", fallback: currentTab)
         holder.evaluate(IosWebCallbacks.shared.receiveToken(token: token.reveal()))
         injectHomeTabData()
-        isPageLoading = false
+        if hasPresentedHome { isPageLoading = false }
+        else { awaitEntryRender(holder) }
         if refreshPhase == .loadingPage {
             refreshPhase = .idle
         }
@@ -913,6 +971,12 @@ final class HomeCoordinator: ObservableObject {
     }
 
     private func attachHomeHolder() {
+        entryRenderTimeout?.cancel()
+        hasPresentedHome = false
+        entryNavigationGeneration = nil
+        entryBridgeGeneration = nil
+        entryRenderGeneration = nil
+        entryRenderTimedOut = false
         homeHolder?.dispose()
         let adapter = HomeBridgeHostAdapter(coordinator: self)
         homeHost = adapter
@@ -1154,7 +1218,7 @@ final class HomeBridgeHostAdapter: HomeBridgeHost {
     }
 
     func completePageLoad() {
-        Task { @MainActor in coordinator?.injectHomePageLoad() }
+        Task { @MainActor in coordinator?.homeBridgeDidLoad() }
     }
 
     func openLibraryQR() {

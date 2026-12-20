@@ -53,7 +53,7 @@ struct StartupRootView: View {
                 )
                 .environmentObject(academicWidgets)
                 .protectedHomeContent(isHidden: shouldHideHome)
-                .transition(controller.loginState.step == .complete ? .opacity : .identity)
+                .transition(.identity)
             } else if !showsStartupSplash {
                 loginFlow.transition(.identity)
             }
@@ -64,7 +64,6 @@ struct StartupRootView: View {
                 splashVisible = visible
             }
         }
-        .animation(!reduceMotion && controller.loginState.step == .complete ? .easeInOut(duration: 0.24) : nil, value: controller.phase == .authenticated)
         .environmentObject(appLock)
         .environmentObject(libraryQr)
         .libraryQrHost(libraryQr, colorScheme: lockColorScheme)

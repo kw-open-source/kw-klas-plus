@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FunnelGlow: View {
+    var animates = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drift = false
     var body: some View {
@@ -20,7 +21,7 @@ struct FunnelGlow: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            guard !reduceMotion else { return }
+            guard animates, !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) { drift = true }
         }
     }

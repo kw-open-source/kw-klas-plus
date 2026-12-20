@@ -7,6 +7,7 @@ struct HomeRootView: View {
     @EnvironmentObject private var libraryQr: LibraryQrController
     @EnvironmentObject private var academicWidgets: AcademicWidgetOpenController
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bottomNavigationHeight: CGFloat?
     private let fromOnboarding: Bool
     private let onSessionExpired: () -> Void
@@ -58,6 +59,25 @@ struct HomeRootView: View {
             ContextualSetupOverlay(setup: coordinator.contextualSetup, coordinator: coordinator, appLock: appLock, libraryQr: libraryQr,
                 bottomNavigationHeight: bottomNavigationHeight)
         }
+        .accessibilityHidden(showsOnboardingLoading)
+        .overlay {
+            ZStack {
+                if showsOnboardingLoading {
+                    HomeEntryLoadingView(fromOnboarding: true)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: showsOnboardingLoading)
+        }
+    }
+
+    private var showsOnboardingLoading: Bool {
+        guard fromOnboarding else { return false }
+        switch coordinator.bootstrapPhase {
+        case .loading: return true
+        case .ready: return coordinator.isWaitingForFirstHomeRender
+        default: return false
+        }
     }
 
     private func updateToastBottomNavigationHeight() {
@@ -92,7 +112,8 @@ struct HomeRootView: View {
 
     @ViewBuilder
     private var initialLoading: some View {
-        HomeEntryLoadingView(fromOnboarding: fromOnboarding)
+        if fromOnboarding { Color.clear }
+        else { HomeEntryLoadingView(fromOnboarding: false) }
     }
 
     @ViewBuilder
@@ -164,7 +185,9 @@ struct HomeEntryLoadingView: View {
         if fromOnboarding {
             ZStack {
                 KlasTheme.background.ignoresSafeArea()
-                FunnelGlow()
+                FunnelGlow(animates: false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
                 VStack(spacing: 24) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 80))
@@ -175,7 +198,9 @@ struct HomeEntryLoadingView: View {
                         Text("홈 피드를 불러오고 있어요").font(.footnote)
                     }.foregroundStyle(KlasTheme.onSurfaceVariant)
                 }.foregroundStyle(KlasTheme.onBackground)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("onboarding_completion_loading")
         } else {
             LaunchSplashView(playEntrance: false)
         }

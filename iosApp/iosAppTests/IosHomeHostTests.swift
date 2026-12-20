@@ -462,7 +462,7 @@ final class IosHomeHostTests: XCTestCase {
     }
 
     @MainActor
-    func testHomeNavigationCompletionAndFailureClearLoadingWithoutFailingBootstrap() {
+    func testDocumentFinishAloneKeepsLoadingButNavigationFailureClearsIt() {
         let coordinator = makeHomeCoordinator()
         defer { coordinator.dispose() }
         coordinator.handleBootstrap(Self.readyHomeResult())
@@ -475,7 +475,7 @@ final class IosHomeHostTests: XCTestCase {
                 loadPhase: .ready(url: ProductWebUrls.shared.homeTab(tab: "feed", yearHakgi: "2026,1"))
             )
         )
-        XCTAssertFalse(coordinator.isPageLoading)
+        XCTAssertTrue(coordinator.isPageLoading)
         XCTAssertEqual(coordinator.bootstrapPhase, .ready)
 
         coordinator.isPageLoading = true
