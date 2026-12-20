@@ -51,11 +51,13 @@ iOS 앱과 위젯 확장은 App Group의 `academic_session.lock`을 `flock`으�
 | 서버가 세션 만료를 명시함 | 세션과 cookie를 지운 뒤 재인증 경로로 돌아갑니다. 네트워크 오류·timeout·서버 오류만으로는 비밀을 지우지 않아요. |
 | 로그아웃·계정 변경 | 세션·cookie·계정 자격증명을 정책대로 정리하되 기기 잠금 설정은 유지합니다. 로그아웃 전 시작한 위젯 재인증은 완료되어도 세션·cookie를 다시 만들지 못합니다. |
 
-신규 수동 로그인은 학번 → 비밀번호 → 공통 HTTP KLAS 인증 → 개인정보 처리방침·이용약관 필수 동의 → 완료 안내(약 2초 후 자동 이동) → 홈 순서로 진행합니다. 인증 실패는 비밀번호 단계로 돌아가며, 인증 성공 후에도 필수 동의 저장 전에는 홈을 열지 않습니다. 기존 `setup` 상태의 재진입 위치는 필수 동의이며 선택 설정을 거치지 않습니다. Android 일반 설정 키 `login_funnel_status`는 `not_started`, `authenticating`, `setup`, `complete` 중 하나로 저장합니다. 앱 프로세스 시작 시 이 키가 없는 기존 설치는 `kwID` 계정 식별자가 있으면 한 번만 `complete`로, 없으면 `not_started`로 이전합니다. 이전 기록에 실패해 키가 여전히 없더라도 홈과 QR 위젯은 차단합니다. `complete`만 홈·위젯을 허용하고, `authenticating` 또는 `setup` 상태에서 앱이 재시작되면 남은 퍼널을 표시합니다. 실제 KLAS 인증·세션 관찰은 기존 `LoginUseCase`와 `SessionCoordinator`를 사용합니다. 자세한 결정과 이용약관 URL은 [ADR-009](adr/ADR-009-login-funnel.md)를 따릅니다.
+LoginCaptcha 결과가 3 이상이면 자동 입력 방지 문자 단계에서 중단한다. LoginConfirm의 2차 인증·임시 비밀번호 플래그와 fieldErrors의 자격증명 불일치를 각각 구분한다. 신규 로그인에서는 불일치만 입력 아래 표시하고 재접속 오류는 대화상자로 안내한다. 문의는 사용자가 명시적으로 동의한 뒤 메일 작성 화면을 연다. 응답 요약은 허용된 HTTP 상태, 결과 플래그와 건수로 구성하며 요청·응답 원문, 서버 오류 원문, 키, 학번, 비밀번호, 로그인 토큰과 SESSION은 포함하지 않는다.
+
+신규 수동 로그인은 학번 입력과 약관 안내 → 10자리 입력 시 자동 이동 → 비밀번호 입력과 로그인 버튼으로 동의 → 공통 HTTP KLAS 인증 → 앱 잠금·마감 알림 선택 설정 → 완료와 홈 진입 순서로 진행합니다. 인증 실패 후 비밀번호 화면에서 다시 시도할 수 있습니다. 기존 setup 상태는 선택 설정에서 재개합니다. Android 일반 설정 키 `login_funnel_status`는 `not_started`, `authenticating`, `setup`, `complete` 중 하나로 저장합니다. 앱 프로세스 시작 시 이 키가 없는 기존 설치는 `kwID` 계정 식별자가 있으면 한 번만 `complete`로, 없으면 `not_started`로 이전합니다. 이전 기록에 실패해 키가 여전히 없더라도 홈과 QR 위젯은 차단합니다. `complete`만 홈·위젯을 허용하고, `authenticating` 또는 `setup` 상태에서 앱이 재시작되면 남은 퍼널을 표시합니다. 실제 KLAS 인증·세션 관찰은 기존 `LoginUseCase`와 `SessionCoordinator`를 사용합니다. 자세한 결정과 이용약관 URL은 [ADR-009](adr/ADR-009-login-funnel.md)를 따릅니다.
 
 출입증 전화번호는 기존 `library_phone` 값이 있으면 재사용합니다. Android는 새 번호를 직접 입력하며 전화번호 읽기 권한을 요청하지 않습니다. iOS는 회선 번호를 직접 읽는 공개 API가 없어 전화번호 자동 완성과 직접 입력을 사용합니다. 사용자가 출입증 저장을 선택할 때에만 기존 `library_phone` 키에 기록합니다.
 
-출입증 저장 단계에서는 iOS Keychain 기록과 일반 설정 저장이 성공한 경우에만 다음 설정 단계로 이동합니다. 로그아웃 뒤에도 앱 잠금 비밀번호가 저장되어 있으면 Android·iOS 모두 잠금 안내를 생략하고 마감 알림 단계로 바로 이동하며, 뒤로가기에서도 잠금 안내를 건너뜁니다. 로그인 전 잠금 화면 우회와 저장된 잠금 설정은 구분하며 실제 잠금 해제 상태·PIN·생체인식·필수 약관 gate는 변경하지 않습니다. 저장 실패는 화면에 표시하고 입력값을 유지해 재시도할 수 있게 합니다. Android와 iOS 모두 저장된 퍼널 상태가 `setup`인 경우에만 출입증 저장·건너뛰기·약관 완료를 진행하며, 완료 전 상태가 어긋나면 오류를 표시하고 홈 진입을 막습니다.
+앱 잠금 PIN이 저장되어 있으면 온보딩의 앱 잠금 제안을 생략하고 기존 잠금·생체인식 설정을 보존합니다. 실제 잠금 해제에는 기존 인증 절차가 필요합니다. 출입증은 홈 전체 메뉴에서 설정합니다. 마지막 온보딩 화면은 저장된 퍼널 상태가 setup인 경우에만 완료할 수 있습니다.
 
 전화번호 입력창은 숫자 이외의 문자를 즉시 제거합니다. 기존 저장값에 하이픈이 포함돼 있어도 공통 `LibraryHttpGateway`가 `tel_no` 요청 값을 숫자로 정규화하므로 도서관 서버에는 하이픈을 전송하지 않습니다.
 
@@ -80,7 +82,7 @@ iOS 앱과 위젯 확장은 App Group의 `academic_session.lock`을 `flock`으�
 
 ## 오류·운영 로그
 
-Android는 기존 `kw-klas-plus-android`, iOS 앱은 `kw-klas-plus-ios` Sentry 프로젝트를 사용한다. 플랫폼별 `SentryTelemetry`가 SDK 초기화를 한 번 소유하며 위젯 확장에는 SDK를 연결하지 않는다. Errors와 Logs만 사용하고 iOS 네트워크 자동 추적·실패 요청 수집·자동 breadcrumb·화면 캡처·view hierarchy를 끈다. Android의 기존 오류 SDK는 유지하되 자동 초기화를 끄고 Application에서 필터와 함께 초기화한다.
+Android는 기존 `kw-klas-plus-android`, iOS 앱은 `kw-klas-plus-ios` Sentry 프로젝트를 사용한다. 플랫폼별 `SentryTelemetry`가 SDK 초기화를 소유하며 위젯 확장에는 SDK를 연결하지 않는다. Errors와 Logs만 사용하고 iOS 네트워크 자동 추적·실패 요청 수집·자동 breadcrumb·화면 캡처·view hierarchy를 끈다. Android의 기존 오류 SDK는 유지하되 자동 초기화를 끄고 Application에서 필터와 함께 초기화한다.
 
 로그는 고정 `TelemetryEvent`와 허용된 KLAS 진단 이벤트만 받는다. 전송 직전 사용자·scope·임의 속성을 제거하고 이벤트 이름·플랫폼·릴리스·환경과 허용된 진단 필드만 다시 구성한다. Web API 진단의 endpoint는 등록된 고정 식별자 또는 `UNKNOWN`이며, 요청 허용 여부를 결정하지 않는다. 알림 갱신 실패 로그에는 계정·과목·알림 본문·예외 문자열을 포함하지 않는다. 오류 이벤트는 사용자·요청·message·extra·tags·breadcrumb과 임의 context를 제거하고 예외 값은 가리되 예외 타입·stack trace·앱/기기/OS/runtime 진단은 유지한다. 알려진 KLAS 실패는 허용된 필드로 오류 요약과 태그를 다시 구성한다. SESSION·암호화 비밀번호·도서관 키·PIN·브리지 payload가 Sentry로 전송되지 않아야 하며 양 플랫폼 필터 회귀 테스트로 검증한다. iOS 검증용 오류 인자는 Debug에만 있고 XCTest host에서는 SDK를 시작하지 않는다. 수집 경계·예제·롤백은 [ADR-014](adr/ADR-014-native-sentry-observability.md)를 따른다.
 
@@ -188,7 +190,7 @@ Android·iOS 홈은 전체 학기 식별자를 유지하고 선택 학기의 과
 
 이 변경을 롤백할 때에는 수정 커밋을 되돌립니다. 새 비밀 저장 키나 데이터 이전은 없으며, 세대·잠금 파일은 삭제하지 않아도 됩니다. 이전 앱은 이 파일을 사용하지 않아 위젯 동시 실행의 보호가 사라집니다.
 
-선택 설정은 인증과 필수 동의 이후에 안내합니다. 첫 마감 데이터 조회 성공에는 알림, 전체 메뉴 첫 진입에는 출입증, 설정 화면 또는 두 번째 홈 실행에는 앱 잠금을 안내하며 이미 설정된 기능은 생략합니다. `setup_prompt_seen_*` 일반 설정은 설치별 표시 이력이며 실제 노출 시 기록합니다. 하단 안내는 배경 터치를 막지 않는 작은 오버레이이며 X로 닫을 수 있습니다. 앱 잠금과 알림의 상태 조회는 다른 단계를 자동 진행시키지 않습니다. 추천 알림 설정은 저장 성공 후 toast로 알리고 닫으며 일반 설정의 완료 시트는 유지합니다. 기존 `login_funnel_status`·브리지 메서드·권한 CTA 및 인증 저장 경계는 유지합니다.
+앱 잠금과 곧 마감되는 할 일 알림은 인증 후 마지막 온보딩 화면에서 함께 안내합니다. 전체 메뉴 첫 진입에는 도서관 출입증을 안내하며 이미 설정된 경우 생략합니다. `setup_prompt_seen_*` 일반 설정은 설치별 표시 이력이며 실제 노출 시 기록합니다. 하단 안내는 배경 터치를 막지 않는 작은 오버레이이며 X로 닫을 수 있습니다. 앱 잠금과 알림의 상태 조회는 다른 단계를 자동 진행시키지 않습니다. 기존 `login_funnel_status`·브리지 메서드·권한 CTA 및 인증 저장 경계는 유지합니다.
 
 Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목록을 유지하지 않는다. HTTPS klas.kw.ac.kr의 새 GET·JSON POST 경로와 query를 웹 배포만으로 추가한다. 사용자정보·비표준 포트·fragment·역슬래시·제어문자·dot segment·인코딩된 path와 redirect를 차단한다. 모든 POST는 경로에 관계없이 중복 억제와 네트워크/timeout 결과 불명 정책을 적용한다. query의 percent encoding은 허용한다.
 
