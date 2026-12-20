@@ -49,9 +49,11 @@ class LoginActivity : AppCompatActivity() {
     private var settingsReady by mutableStateOf(false)
     private var hasAppLockPin by mutableStateOf(true)
 
-    private val notificationSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    private val notificationSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         lifecycleScope.launch {
             try {
+                val attempt = result.data?.getLongExtra("consent_attempt", 0L) ?: 0L
+                appDependencies.reminders.cancelConsentAndWait(attempt)
                 val state = appDependencies.reminders.consent.state()
                 deadlineNotificationsEnabled = state.enabled
                 notificationBusy = false
@@ -144,11 +146,13 @@ class LoginActivity : AppCompatActivity() {
         notificationBusy = true
         lifecycleScope.launch {
             try {
+                var sheetLaunched = false
                 val state = appDependencies.reminders.consent.request(true, ReminderSettingsUi { attempt ->
                     notificationSettings.launch(Intent(this@LoginActivity, DeadlineNotificationSettingsActivity::class.java).putExtra("consent_attempt", attempt))
+                    sheetLaunched = true
                     true
                 })
-                if (!state.pending) {
+                if (!sheetLaunched || !state.pending) {
                     notificationBusy = false
                     if (!state.enabled) funnelError = "알림 설정을 시작하지 못했어요. 다시 시도해 주세요."
                 }

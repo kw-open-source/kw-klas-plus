@@ -73,6 +73,18 @@ class DeadlineNotificationConsentTest {
         assertEquals("OPEN_FAILED",f.consent.request(true,ReminderSettingsUi { error("launch failed") }).status)
         assertFalse(f.consent.state().pending)
     }
+    @Test fun awaitedCancellationAllowsImmediateReopenAndIgnoresLateCancel()=runBlocking {
+        val f=Fixture()
+        f.consent.request(true,f.ui)
+        val previous=f.attempt
+        f.consent.cancel(previous)
+        assertTrue(f.consent.request(true,f.ui).pending)
+        val replacement=f.attempt
+        assertNotEquals(previous,replacement)
+        f.consent.cancel(previous)
+        f.permission="authorized"
+        assertEquals("COMPLETED",f.consent.complete(replacement))
+    }
     @Test fun saveFailureAllowsRetryWithoutFalseSuccess()=runBlocking {
         val f=Fixture();f.consent.request(true,f.ui);f.permission="authorized";f.fail=true
         assertFailsWith<IllegalStateException> { f.consent.complete(f.attempt) }

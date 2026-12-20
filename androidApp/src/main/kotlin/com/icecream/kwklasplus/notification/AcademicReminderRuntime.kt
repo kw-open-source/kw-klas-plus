@@ -47,7 +47,10 @@ class AcademicReminderRuntime(private val context: Context) {
         mutableSettingsRevision.value+=1
         foreground()
     }
-    fun cancelConsent(attempt: Long) { scope.launch { if (attempt < 0) demoConsent.cancel(-attempt) else realConsent.cancel(attempt) } }
+    fun cancelConsent(attempt: Long) { scope.launch { cancelConsentAndWait(attempt) } }
+    suspend fun cancelConsentAndWait(attempt: Long) {
+        if (attempt < 0) demoConsent.cancel(-attempt) else if (attempt > 0) realConsent.cancel(attempt)
+    }
     suspend fun completeConsent(attempt: Long): String {
         if (attempt < 0) {
             if (!com.icecream.kwklasplus.core.demo.DemoSession.active) return "CANCELLED"

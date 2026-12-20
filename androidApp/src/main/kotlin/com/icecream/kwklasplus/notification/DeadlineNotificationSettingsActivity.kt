@@ -43,6 +43,7 @@ class DeadlineNotificationSettingsActivity: AppCompatActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState);enableEdgeToEdge()
+        setResult(RESULT_CANCELED, android.content.Intent().putExtra("consent_attempt", attempt))
         onBackPressedDispatcher.addCallback(this,object: OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if(!checking && !busy)finish() }
         })
