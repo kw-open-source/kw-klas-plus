@@ -57,7 +57,7 @@ class SettingsActivity : AppCompatActivity() {
     var savedYearHakgi: String = ""
     lateinit var savedYearHakgiList: Array<String>
     var isDisablingProcess = false
-    private var hasPasswordCache = false
+    private var hasPasswordCache: Boolean? = null
     private var bridgeMessageAdapter: AndroidBridgeMessageAdapter? = null
     private var webSurface: AndroidWebSurface? = null
 
@@ -188,15 +188,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         webView.webViewClient = AndroidWebSurfaceClient(requireNotNull(webSurface))
 
-        lifecycleScope.launch {
-            try {
-                hasPasswordCache = AppLockManager.hasPassword(this@SettingsActivity)
-                webView.loadUrl(AppUrls.SETTINGS)
-            } catch (_: Exception) {
-                Toast.makeText(this@SettingsActivity, "앱 잠금 설정을 불러오지 못했어요.", Toast.LENGTH_SHORT).show()
-                finish()
-            }
-        }
+        webView.loadUrl(AppUrls.SETTINGS)
     }
 
 
@@ -234,10 +226,15 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
+    suspend fun loadAppLockSettings(): AppLockSettings {
+        hasPasswordCache = AppLockManager.hasPassword(this)
+        return currentAppLockSettings()
+    }
+
     fun currentAppLockSettings(): AppLockSettings = AppLockSettings(
         enabled = AppLockManager.isAppLockEnabled(this),
         biometricEnabled = AppLockManager.isBiometricEnabled(this),
-        hasPassword = hasPasswordCache,
+        hasPassword = checkNotNull(hasPasswordCache),
     )
     override fun onDestroy() {
         webSurface?.dispose()
@@ -379,6 +376,8 @@ class SettingsBridgeDelegate(private val activity: SettingsActivity) {
             }
         }
     }
+
+    suspend fun loadAppLockSettings(): String = activity.loadAppLockSettings().toLegacyJson()
 
     fun getAppLockSettings(): String {
         return activity.currentAppLockSettings().toLegacyJson()

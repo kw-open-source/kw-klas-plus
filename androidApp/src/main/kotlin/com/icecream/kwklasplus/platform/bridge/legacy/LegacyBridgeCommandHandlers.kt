@@ -97,7 +97,12 @@ class LinkLegacyBridgeCommandHandler(
 class SettingsLegacyBridgeCommandHandler(
     private val delegate: SettingsBridgeDelegate,
 ) : BridgeCommandHandler {
-    override suspend fun handle(command: ValidatedBridgeCommand) = handleCommand(command, delegate)
+    override suspend fun handle(command: ValidatedBridgeCommand): BridgeHandlerResult =
+        if (command.methodId == BridgeMethodId.SETTINGS_GET_APP_LOCK_SETTINGS) {
+            BridgeHandlerResult.Success(BridgeValue.Text(delegate.loadAppLockSettings()))
+        } else {
+            handleCommand(command, delegate)
+        }
 
     companion object {
         fun handleCommand(
