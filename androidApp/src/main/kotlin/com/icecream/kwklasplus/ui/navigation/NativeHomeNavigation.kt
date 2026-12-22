@@ -22,9 +22,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,8 +48,8 @@ private data class HomeTab(val id: String, val label: String, val icon: ImageVec
 
 private val homeTabs = listOf(
     HomeTab("feed", "피드", Icons.Outlined.GridView),
-    HomeTab("timetable", "시간표", Icons.Outlined.ViewWeek),
-    HomeTab("calendar", "캘린더", Icons.Outlined.CalendarToday),
+    HomeTab("timetable", "시간표", Icons.Outlined.CalendarToday),
+    HomeTab("notice", "공지", Icons.Outlined.Article),
     HomeTab("menu", "전체", Icons.Default.Menu),
 )
 

@@ -25,7 +25,7 @@ struct NativeHomeSystemTabBar: UIViewRepresentable {
     let selectedTab: String
     let onSelect: (String) -> Void
 
-    private static let tabs = ["feed", "timetable", "calendar", "menu"]
+    private static let tabs = ["feed", "timetable", "notice", "menu"]
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onSelect: onSelect)
@@ -35,8 +35,8 @@ struct NativeHomeSystemTabBar: UIViewRepresentable {
         let bar = UITabBar()
         bar.items = [
             UITabBarItem(title: "피드", image: UIImage(systemName: "square.grid.2x2"), tag: 0),
-            UITabBarItem(title: "시간표", image: UIImage(systemName: "rectangle.split.3x1"), tag: 1),
-            UITabBarItem(title: "캘린더", image: UIImage(systemName: "calendar"), tag: 2),
+            UITabBarItem(title: "시간표", image: UIImage(systemName: "calendar"), tag: 1),
+            UITabBarItem(title: "공지", image: UIImage(systemName: "megaphone"), tag: 2),
             UITabBarItem(title: "전체", image: UIImage(systemName: "line.3.horizontal"), tag: 3)
         ]
         bar.delegate = context.coordinator

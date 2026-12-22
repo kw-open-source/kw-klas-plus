@@ -292,6 +292,14 @@ class SettingsBridgeDelegate(private val activity: SettingsActivity) {
         }
     }
 
+    fun openNoticeNotificationSettings() {
+        activity.runOnUiThread {
+            if (!com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                activity.startActivity(android.content.Intent(activity, com.icecream.kwklasplus.notification.NoticeSettingsActivity::class.java))
+            }
+        }
+    }
+
     fun openLibraryQRSettingsModal() {
         activity.runOnUiThread {
             val settingsModal = LibraryQRSettingsBottomSheetDialog()

@@ -826,6 +826,7 @@ private final class RecordingHomeHost: HomeBridgeHost {
     func openWebViewBottomSheet() {}
     func closeWebViewBottomSheet() {}
     func shareTimetableImage() {}
+    func openNoticeSettings(keyword: String) {}
     func openOptionsMenu() {}
     func openYearHakgiBottomSheet() {}
     func reload() {}

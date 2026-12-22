@@ -93,14 +93,14 @@ object NativeHomeTabScripts {
     fun closeSearch(): WebScript = WebScript("window.closeSearchOverlay?.();")
     fun resetSearch(): WebScript = WebScript("window.dispatchEvent(new Event('klas-search-reset'));")
 
-    private val tabs = setOf("feed", "timetable", "calendar", "menu")
+    private val tabs = setOf("feed", "timetable", "notice", "calendar", "menu")
 
     fun navigateIfAvailable(tab: String): WebScript {
         require(tab in tabs)
         val encodedTab = JavaScriptEncoder.encodeText(tab)
         return WebScript(
             "(function(){if(typeof window.klasNativeNavigate!=='function')return false;" +
-                "window.klasNativeNavigate($encodedTab);return true;})()",
+                "return window.klasNativeNavigate($encodedTab)!==false;})()",
         )
     }
 
@@ -109,6 +109,7 @@ object NativeHomeTabScripts {
         val path = when (tab) {
             "feed" -> "/feed"
             "timetable" -> "/timetableTab"
+            "notice" -> "/notice"
             "calendar" -> "/calendar"
             else -> "/profile"
         }
@@ -117,9 +118,8 @@ object NativeHomeTabScripts {
         val encodedTab = JavaScriptEncoder.encodeText(tab)
         val encodedUrl = JavaScriptEncoder.encodeText(fallbackUrl)
         return WebScript(
-            "(function(){if(typeof window.klasNativeNavigate==='function'){" +
-                "window.klasNativeNavigate($encodedTab);" +
-                "}else{window.location.assign($encodedUrl);}})();",
+            "(function(){if(typeof window.klasNativeNavigate!=='function'||" +
+                "window.klasNativeNavigate($encodedTab)===false){window.location.assign($encodedUrl);}})();",
         )
     }
 }

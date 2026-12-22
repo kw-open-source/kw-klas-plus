@@ -7,6 +7,7 @@ object ProductWebUrls {
     fun homeTab(tab: String, yearHakgi: String): String = when (tab) {
         "timetable" -> "${KlasUrls.KLAS_PLUS_BASE}/timetableTab?yearHakgi=$yearHakgi"
         "calendar" -> "${KlasUrls.KLAS_PLUS_BASE}/calendar?yearHakgi=$yearHakgi"
+        "notice" -> "${KlasUrls.KLAS_PLUS_BASE}/notice"
         "menu" -> "${KlasUrls.KLAS_PLUS_BASE}/profile"
         else -> "${KlasUrls.KLAS_PLUS_BASE}/feed?yearHakgi=$yearHakgi"
     }

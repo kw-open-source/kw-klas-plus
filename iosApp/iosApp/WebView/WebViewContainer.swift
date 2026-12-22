@@ -120,11 +120,11 @@ extension View {
         }
     }
 
-    func webSurfaceTopBackground(dimmedBy holder: WebViewHolder? = nil) -> some View {
+    func webSurfaceTopBackground(dimmedBy holder: WebViewHolder? = nil, minimumSheetOpacity: Double = 0) -> some View {
         self.background(KlasTheme.background.ignoresSafeArea(.container, edges: .top))
             .overlay {
                 if let holder {
-                    WebSheetTopDimming(holder: holder)
+                    WebSheetTopDimming(holder: holder, minimumOpacity: minimumSheetOpacity)
                 }
             }
     }

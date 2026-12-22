@@ -113,6 +113,7 @@ class SettingsLegacyBridgeCommandHandler(
                 BridgeMethodId.SETTINGS_COMPLETE_PAGE_LOAD -> delegate.completePageLoad()
                 BridgeMethodId.SETTINGS_CHANGE_APP_THEME -> delegate.changeAppTheme(command.text(0))
                 BridgeMethodId.SETTINGS_OPEN_YEAR_HAKGI_SELECT_MODAL -> delegate.openYearHakgiSelectModal()
+                BridgeMethodId.SETTINGS_OPEN_NOTICE_SETTINGS -> delegate.openNoticeNotificationSettings()
                 BridgeMethodId.SETTINGS_OPEN_LIBRARY_QR_SETTINGS_MODAL -> delegate.openLibraryQRSettingsModal()
                 BridgeMethodId.SETTINGS_OPEN_EXTERNAL_LINK -> delegate.openExternalLink(command.text(0))
                 BridgeMethodId.SETTINGS_PERFORM_HAPTIC_FEEDBACK -> delegate.performHapticFeedback(

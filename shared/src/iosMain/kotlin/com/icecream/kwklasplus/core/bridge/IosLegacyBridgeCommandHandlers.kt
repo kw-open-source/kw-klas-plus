@@ -39,6 +39,7 @@ class IosHomeLegacyBridgeCommandHandler(
             BridgeMethodId.HOME_OPEN_WEB_VIEW_BOTTOM_SHEET -> host.openWebViewBottomSheet()
             BridgeMethodId.HOME_CLOSE_WEB_VIEW_BOTTOM_SHEET -> host.closeWebViewBottomSheet()
             BridgeMethodId.HOME_SHARE_TIMETABLE_IMAGE -> host.shareTimetableImage()
+            BridgeMethodId.HOME_OPEN_NOTICE_SETTINGS -> host.openNoticeSettings(command.text(0).take(100))
             BridgeMethodId.HOME_OPEN_OPTIONS_MENU -> host.openOptionsMenu()
             BridgeMethodId.HOME_OPEN_YEAR_HAKGI_BOTTOM_SHEET -> host.openYearHakgiBottomSheet()
             BridgeMethodId.HOME_RELOAD -> host.reload()
@@ -147,6 +148,7 @@ class IosSettingsLegacyBridgeCommandHandler(
                 BridgeMethodId.SETTINGS_COMPLETE_PAGE_LOAD -> host.completePageLoad()
                 BridgeMethodId.SETTINGS_CHANGE_APP_THEME -> host.changeAppTheme(command.text(0))
                 BridgeMethodId.SETTINGS_OPEN_YEAR_HAKGI_SELECT_MODAL -> host.openYearHakgiSelectModal()
+                BridgeMethodId.SETTINGS_OPEN_NOTICE_SETTINGS -> host.openNoticeNotificationSettings()
                 BridgeMethodId.SETTINGS_OPEN_LIBRARY_QR_SETTINGS_MODAL -> host.openLibraryQRSettingsModal()
                 BridgeMethodId.SETTINGS_OPEN_EXTERNAL_LINK -> host.openExternalLink(command.text(0))
                 BridgeMethodId.SETTINGS_PERFORM_HAPTIC_FEEDBACK -> host.performHapticFeedback(

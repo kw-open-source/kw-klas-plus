@@ -3,6 +3,7 @@ package com.icecream.kwklasplus.core.notification
 import com.icecream.kwklasplus.core.bridge.*
 
 object ReminderBridgeContract {
+    const val notice = "openNoticeNotificationSettings"
     val methods=listOf("getNotificationCapabilities","openDeadlineNotificationSettings","getDeadlineNotificationState","setDeadlineNotificationsEnabled")
 }
 class ReminderBridgeHandler(private val consent: DeadlineNotificationConsent,private val ui: ReminderSettingsUi,private val fallback: BridgeCommandHandler): BridgeCommandHandler {
@@ -12,7 +13,12 @@ class ReminderBridgeHandler(private val consent: DeadlineNotificationConsent,pri
             "getNotificationCapabilities" -> mapOf(
                 "available" to BridgeValue.BooleanValue(true),"feature" to BridgeValue.Text("deadlineReminders"),
                 "schemaVersion" to BridgeValue.NumberValue(1.0),"consentFlow" to BridgeValue.Text("nativePermissionSheet"),
-                "supportedMethods" to BridgeValue.ListValue(ReminderBridgeContract.methods.map(BridgeValue::Text)),
+                "supportedMethods" to BridgeValue.ListValue(buildList {
+                    addAll(ReminderBridgeContract.methods)
+                    if (command.surface == BridgeSurface.SETTINGS && !com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                        add(ReminderBridgeContract.notice)
+                    }
+                }.map(BridgeValue::Text)),
             )
             "getDeadlineNotificationState" -> stateValue(consent.state())
             "setDeadlineNotificationsEnabled" -> stateValue(consent.request((command.arguments.single() as BridgeValue.BooleanValue).value,ui))

@@ -43,8 +43,8 @@ class BridgeValidatorTest {
 
     @Test
     fun catalogCapturesEveryLegacyMethodSignature() {
-        assertEquals(95, LegacyBridgeCatalog.methods.values.sumOf { it.size })
-        assertEquals(95, BridgeMethodId.entries.size)
+        assertEquals(97, LegacyBridgeCatalog.methods.values.sumOf { it.size })
+        assertEquals(97, BridgeMethodId.entries.size)
         assertTrue(LegacyBridgeCatalog.methods.all { (surface, methods) ->
             methods.all { BridgeMethodId.from(surface, it.name) != null }
         })
@@ -78,6 +78,20 @@ class BridgeValidatorTest {
         assertIs<BridgeValidationResult.Rejected>(validator.validate(command, context(BridgeSurface.HOME, origin = "https://klas.kw.ac.kr")))
         assertIs<BridgeValidationResult.Rejected>(validator.validate(command, context(BridgeSurface.HOME, isMainFrame = false)))
         assertIs<BridgeValidationResult.Rejected>(validator.validate(request("shareTimetableImage", BridgeValue.Text("image")), context(BridgeSurface.HOME)))
+    }
+
+    @Test
+    fun noticeKeywordRequiresTrustedHomeFrame() {
+        val command = request("openNoticeSettings", BridgeValue.Text("장학"))
+        assertIs<BridgeValidationResult.Accepted>(validator.validate(command, context(BridgeSurface.HOME)))
+        assertEquals(
+            BridgeValidationResult.Rejected(BridgeRejection.UNTRUSTED_ORIGIN),
+            validator.validate(command, context(BridgeSurface.HOME, origin = "https://klas.kw.ac.kr")),
+        )
+        assertEquals(
+            BridgeValidationResult.Rejected(BridgeRejection.NOT_MAIN_FRAME),
+            validator.validate(command, context(BridgeSurface.HOME, isMainFrame = false)),
+        )
     }
 
     @Test

@@ -43,11 +43,11 @@ final class HomeTabControllerTests: XCTestCase {
         var selected: [String] = []
         let controller = try makeHostedController(holder: WebViewHolder(), initialTab: "feed") { selected.append($0) }
 
-        controller.select("calendar")
+        controller.select("notice")
         controller.select("unknown")
         pumpRunLoop()
 
-        XCTAssertEqual(controller.selectedTab?.identifier, "calendar")
+        XCTAssertEqual(controller.selectedTab?.identifier, "notice")
         XCTAssertEqual(selected, [])
     }
 

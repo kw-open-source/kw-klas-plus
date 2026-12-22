@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 final class SettingsScreenModel: ObservableObject {
+    @Published var showNotices = false
     let holder: WebViewHolder
     let coordinator: HomeCoordinator
     let appLock: AppLockController
@@ -119,6 +120,12 @@ final class SettingsHostAdapter: SettingsBridgeHost {
         Task { @MainActor in model?.coordinator.presentYearHakgiPicker() }
     }
 
+    func openNoticeNotificationSettings() {
+        Task { @MainActor in
+            if !DemoSession.shared.active { model?.showNotices = true }
+        }
+    }
+
     func openLibraryQRSettingsModal() {
         Task { @MainActor in model?.coordinator.libraryQr?.presentSettingsFromApp() }
     }
@@ -165,5 +172,6 @@ struct SettingsView: View {
             dismiss()
         }
         .accessibilityIdentifier("settings_view")
+        .sheet(isPresented: $model.showNotices) { NoticeSettingsView() }
     }
 }

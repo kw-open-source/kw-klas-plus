@@ -218,7 +218,7 @@ class HomeActivity : AppCompatActivity() {
     @SuppressLint("MissingInflatedId")
     lateinit var webView: WebView
     private lateinit var webViewContainer: FrameLayout
-    internal var currentTab by mutableStateOf("") // "feed", "timetable", "calendar", "menu"
+    internal var currentTab by mutableStateOf("") // "feed", "timetable", "notice", "menu" 및 위젯용 "calendar"
     private val searchScope = java.util.UUID.randomUUID().toString()
     private var searchSnapshot: SearchSnapshot? = null
     var isSearchOverlayOpen by mutableStateOf(false)
@@ -428,7 +428,11 @@ class HomeActivity : AppCompatActivity() {
                     }
                     if (!isInitialPageLoading && currentTab.isNotEmpty() && !isOpenWebViewBottomSheet && !isSearchOverlayOpen) {
                         Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomNavigationSize = it }) {
-                            NativeHomeNavigation(currentTab, ::selectNativeTab)
+                            if (currentTab == "notice" && !isIdCardModalActive &&
+                                (!com.icecream.kwklasplus.manager.AppLockManager.isAppLockEnabled(this@HomeActivity) || com.icecream.kwklasplus.manager.AppLockManager.isUnlocked)) {
+                                com.icecream.kwklasplus.notification.NoticePromptSheet((application as MainApplication).notices)
+                            }
+                            NativeHomeNavigation(if (currentTab == "calendar") "timetable" else currentTab, ::selectNativeTab)
                         }
                     }
                 }
@@ -634,7 +638,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun selectNativeTab(tab: String) {
         if (tab == currentTab && tab != "timetable") return
-        if (tab !in setOf("feed", "timetable", "calendar", "menu")) return
+        if (tab !in setOf("feed", "timetable", "notice", "menu")) return
         val url = ProductWebUrls.homeTab(tab, yearHakgi)
         if (tab != "calendar") calendarBottomSheetImeCoordinator?.setActive(false)
         currentTab = tab
@@ -648,6 +652,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     fun getCurrentTab(): String {
+        if (webView.url?.let { android.net.Uri.parse(it).path?.trimEnd('/') } == "/notice") return "notice"
         if (webView.url?.contains("feed") == true) {
             return "feed"
         } else if (webView.url?.contains("timetable") == true) {
@@ -1740,6 +1745,15 @@ class HomeBridgeDelegate(private val homeActivity: HomeActivity) {
     fun shareTimetableImage() {
         homeActivity.runOnUiThread {
             homeActivity.shareTimetablePng()
+        }
+    }
+
+    fun openNoticeSettings(keyword: String) {
+        homeActivity.runOnUiThread {
+            if (!com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                homeActivity.startActivity(Intent(homeActivity, com.icecream.kwklasplus.notification.NoticeSettingsActivity::class.java)
+                    .putExtra("noticeKeyword", keyword))
+            }
         }
     }
 

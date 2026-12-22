@@ -26,6 +26,8 @@ class ReminderBridgeHandlerTest {
         suspend fun call(method: String,args: List<BridgeValue> = emptyList())=router.route(BridgeRequest(1,"test",method,args),context)
         val cap=assertIs<BridgeValue.ObjectValue>(assertIs<BridgeResponse.Success>(call("getNotificationCapabilities")).result).value
         assertEquals(BridgeValue.Text("nativePermissionSheet"),cap["consentFlow"])
+        assertTrue(BridgeValue.Text("openNoticeNotificationSettings") in (cap.getValue("supportedMethods") as BridgeValue.ListValue).value)
+        assertIs<BridgeResponse.Failure>(call("openNoticeNotificationSettings", listOf(BridgeValue.Text("bad"))))
         assertEquals(0,opened)
         val on=assertIs<BridgeValue.ObjectValue>(assertIs<BridgeResponse.Success>(call("setDeadlineNotificationsEnabled",listOf(BridgeValue.BooleanValue(true)))).result).value
         assertEquals(BridgeValue.BooleanValue(false),on["enabled"]);assertEquals(BridgeValue.BooleanValue(true),on["pending"])

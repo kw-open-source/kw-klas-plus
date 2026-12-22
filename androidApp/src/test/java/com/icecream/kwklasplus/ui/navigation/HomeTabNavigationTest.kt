@@ -7,7 +7,7 @@ import org.junit.Test
 class HomeTabNavigationTest {
     @Test
     fun semesterChangeReloadsEveryCurrentTab() {
-        for (tab in listOf("feed", "timetable", "calendar", "menu")) {
+        for (tab in listOf("feed", "timetable", "notice", "calendar", "menu")) {
             assertTrue(shouldLoadHomeTab(tab, tab, tab, forceReload = true))
         }
     }

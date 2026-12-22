@@ -8,6 +8,8 @@ struct HomeRootView: View {
     @EnvironmentObject private var academicWidgets: AcademicWidgetOpenController
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showNoticePrompt = false
+    @State private var openSettingsAfterPrompt = false
     @State private var bottomNavigationHeight: CGFloat?
     private let fromOnboarding: Bool
     private let onSessionExpired: () -> Void
@@ -49,6 +51,26 @@ struct HomeRootView: View {
             }
         }
         .homeOverlays(coordinator)
+        .onChange(of: coordinator.currentTab) { tab in
+            if tab == "notice", coordinator.noticeRequest == nil, NoticeMessaging.shared.shouldOfferPrompt {
+                showNoticePrompt = true
+            }
+        }
+        .sheet(isPresented: $showNoticePrompt, onDismiss: {
+            if openSettingsAfterPrompt {
+                openSettingsAfterPrompt = false
+                coordinator.noticeRequest = .init(keyword: "", enableOnEntry: true)
+            }
+        }) {
+            NoticePromptSheet {
+                openSettingsAfterPrompt = true
+                showNoticePrompt = false
+            }
+            .onAppear { NoticeMessaging.shared.markPromptSeen() }
+        }
+        .sheet(item: $coordinator.noticeRequest) { request in
+            NoticeSettingsView(enableOnEntry: request.enableOnEntry, initialKeyword: request.keyword)
+        }
         .onPreferenceChange(HomeSystemTabBarHeightKey.self) { height in
             bottomNavigationHeight = height
             updateToastBottomNavigationHeight()
@@ -304,6 +326,57 @@ private struct ContextualSetupOverlay: View {
                 coordinator.showToast("마감 알림이 설정되었어요.")
             }, showsCompletion: false)
             .onAppear { completedAttempt = attempt.id }
+        }
+    }
+}
+
+private struct NoticePromptSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let openSettings: () -> Void
+
+    var body: some View {
+        DeadlineNotificationSheetLayout(showsActions: true) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(NoticeCopy.shared.promptTitle)
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("게시판이나 키워드를 선택하면 관련 공지가 올라올 때 알려드려요.")
+                    .font(.subheadline)
+                    .foregroundStyle(KlasTheme.onSurfaceVariant)
+                    .lineSpacing(3)
+                HStack(spacing: 12) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.title3)
+                        .foregroundStyle(KlasTheme.primary)
+                        .frame(width: 44, height: 44)
+                        .background(KlasTheme.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("알림 예시 · 학교 전체 공지")
+                            .font(.caption).foregroundStyle(KlasTheme.onSurfaceVariant)
+                        Text("교내 장학금 신청 안내").font(.subheadline.weight(.semibold))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(KlasTheme.onSurfaceVariant.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+                .accessibilityElement(children: .combine)
+                .padding(.vertical, 6)
+            }
+        } actions: {
+            VStack(spacing: 6) {
+                Button(action: openSettings) {
+                    Text(NoticeCopy.shared.promptAction).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(KlasInverseButtonStyle(enabled: true))
+                Button { dismiss() } label: {
+                    Text("나중에").font(.subheadline.weight(.medium))
+                        .foregroundStyle(KlasTheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 }

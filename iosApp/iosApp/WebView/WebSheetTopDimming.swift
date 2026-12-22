@@ -5,13 +5,17 @@ struct WebSheetTopDimming: View {
     @ObservedObject var holder: WebViewHolder
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var minimumOpacity: Double = 0
+
     var body: some View {
+        // Use the sheet bridge while the DOM observer catches up after an in-page tab transition.
+        let opacity = max(minimumOpacity, holder.webSheetDimOpacity)
         if !holder.isDisposed {
             NativeTopScrim(webView: holder.webView)
-                .opacity(holder.webSheetDimOpacity)
+                .opacity(opacity)
                 .animation(
                     reduceMotion ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.5),
-                    value: holder.webSheetDimOpacity
+                    value: opacity
                 )
                 .ignoresSafeArea(.container, edges: .top)
                 .allowsHitTesting(false)

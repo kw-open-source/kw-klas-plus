@@ -64,7 +64,7 @@ struct HomeHeaderLayout: Equatable {
 // 탭마다 WebView를 만들지 않고 선택된 탭 화면으로 같은 WKWebView를 옮긴다
 @available(iOS 18.0, *)
 final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
-    static let tabIDs = ["feed", "timetable", "calendar", "menu"]
+    static let tabIDs = ["feed", "timetable", "notice", "menu"]
 
     let webView: WKWebView
     var onSelect: (String) -> Void
@@ -90,8 +90,8 @@ final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
         super.init(nibName: nil, bundle: nil)
         tabs = [
             makeTab(id: "feed", title: "피드", systemImage: "square.grid.2x2"),
-            makeTab(id: "timetable", title: "시간표", systemImage: "rectangle.split.3x1"),
-            makeTab(id: "calendar", title: "캘린더", systemImage: "calendar"),
+            makeTab(id: "timetable", title: "시간표", systemImage: "calendar"),
+            makeTab(id: "notice", title: "공지", systemImage: "megaphone"),
             makeTab(id: "menu", title: "전체", systemImage: "line.3.horizontal")
         ]
         // 탭이 네 개뿐이라 iPad에서도 sidebar 없이 탭 바만 쓴다

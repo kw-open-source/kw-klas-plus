@@ -28,6 +28,7 @@ object LegacyBridgeCatalog {
             method("openWebViewBottomSheet"),
             method("closeWebViewBottomSheet"),
             method("shareTimetableImage"),
+            method("openNoticeSettings", string),
             method("openOptionsMenu"),
             method("openYearHakgiBottomSheet"),
             method("reload"),
@@ -65,6 +66,7 @@ object LegacyBridgeCatalog {
             method("completePageLoad"),
         ),
         BridgeSurface.SETTINGS to listOf(
+            method("openNoticeNotificationSettings"),
             method("completePageLoad"),
             method("changeAppTheme", string),
             method("openYearHakgiSelectModal"),

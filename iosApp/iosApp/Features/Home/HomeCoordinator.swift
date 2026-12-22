@@ -66,6 +66,12 @@ final class HomeCoordinator: ObservableObject {
     let contextualSetup: ContextualSetup
     @Published var isSearchOverlayOpen = false
     @Published var toastMessage: String?
+    struct NoticeRequest: Identifiable {
+        let id = UUID()
+        let keyword: String
+        var enableOnEntry = false
+    }
+    @Published var noticeRequest: NoticeRequest?
     @Published var showYearHakgiPicker = false
     @Published var yearHakgiPickerIsUpdate = false
     @Published var showOptionsMenu = false
@@ -223,7 +229,7 @@ final class HomeCoordinator: ObservableObject {
 
     func selectNativeTab(_ tab: String) {
         guard currentTab != tab || tab == "timetable",
-              ["feed", "timetable", "calendar", "menu"].contains(tab),
+              ["feed", "timetable", "notice", "menu"].contains(tab),
               let holder = homeHolder else { return }
         let url = ProductWebUrls.shared.homeTab(tab: tab, yearHakgi: yearHakgi)
         currentTab = tab
@@ -434,8 +440,8 @@ final class HomeCoordinator: ObservableObject {
         }
     }
 
-    /// Android `HomeActivity.getCurrentTab()` 패리티. 웹 `router.push`는 Native `changeTab`을 부르지 않는다.
     static func homeTab(fromUrl url: String, fallback: String = "") -> String {
+        if URL(string: url)?.path == "/notice" { return "notice" }
         if url.contains("timetable") { return "timetable" }
         if url.contains("calendar") { return "calendar" }
         if url.contains("profile") { return "menu" }
@@ -1307,6 +1313,13 @@ final class HomeBridgeHostAdapter: HomeBridgeHost {
                 }
                 holder.shareTimetableImage(png)
             }
+        }
+    }
+
+    func openNoticeSettings(keyword: String) {
+        Task { @MainActor in
+            guard !DemoSession.shared.active else { return }
+            coordinator?.noticeRequest = .init(keyword: keyword)
         }
     }
 

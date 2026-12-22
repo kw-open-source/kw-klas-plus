@@ -10,6 +10,10 @@ class WebScriptTest {
     @Test
     fun nativeTabNavigationUsesWebRouterHookWithLegacyUrlFallback() {
         val base = KlasUrls.KLAS_PLUS_BASE
+        val notice = ProductWebUrls.homeTab("notice", "2026,2")
+        assertEquals("$base/notice", notice)
+        assertTrue(NativeHomeTabScripts.navigate("notice", notice).reveal().contains("""window.klasNativeNavigate("notice")===false"""))
+        assertTrue(NativeHomeTabScripts.navigateIfAvailable("notice").reveal().contains("""window.klasNativeNavigate("notice")!==false"""))
         val source = NativeHomeTabScripts.navigate(
             "calendar", "$base/calendar?yearHakgi=2026%2C2",
         ).reveal()

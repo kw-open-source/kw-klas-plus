@@ -18,6 +18,7 @@ interface HomeBridgeHost {
     fun openWebViewBottomSheet()
     fun closeWebViewBottomSheet()
     fun shareTimetableImage()
+    fun openNoticeSettings(keyword: String)
     fun openOptionsMenu()
     fun openYearHakgiBottomSheet()
     fun reload()
@@ -60,6 +61,7 @@ interface LinkBridgeHost {
 }
 
 interface SettingsBridgeHost {
+    fun openNoticeNotificationSettings()
     fun completePageLoad()
     fun changeAppTheme(type: String)
     fun openYearHakgiSelectModal()

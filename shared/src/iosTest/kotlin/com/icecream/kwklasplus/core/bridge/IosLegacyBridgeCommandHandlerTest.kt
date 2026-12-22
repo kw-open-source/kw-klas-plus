@@ -170,6 +170,7 @@ private class RecordingHomeHost : HomeBridgeHost {
     override fun openWebViewBottomSheet() = Unit
     override fun closeWebViewBottomSheet() = Unit
     override fun shareTimetableImage() = Unit
+    override fun openNoticeSettings(keyword: String) = Unit
     override fun openOptionsMenu() = Unit
     override fun openYearHakgiBottomSheet() = Unit
     override fun reload() = Unit
@@ -214,6 +215,7 @@ private class RecordingBoardHost : BoardBridgeHost {
 }
 
 private class RecordingSettingsHost : SettingsBridgeHost {
+    override fun openNoticeNotificationSettings() = Unit
     override fun completePageLoad() = Unit
     override fun changeAppTheme(type: String) = Unit
     override fun openYearHakgiSelectModal() = Unit

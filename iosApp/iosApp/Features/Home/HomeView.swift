@@ -37,7 +37,10 @@ struct HomeView: View {
 
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: coordinator.isPageLoading)
-        .webSurfaceTopBackground(dimmedBy: holder)
+        .webSurfaceTopBackground(
+            dimmedBy: holder,
+            minimumSheetOpacity: coordinator.currentTab == "notice" && coordinator.isWebBottomSheetOpen ? 0.4 : 0
+        )
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .bottom) {
             if !usesSystemTabContainer && !isTabBarHidden {

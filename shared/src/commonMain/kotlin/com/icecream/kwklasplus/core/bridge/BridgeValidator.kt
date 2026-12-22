@@ -94,7 +94,8 @@ class BridgeValidator(
 
         if ((request.method in com.icecream.kwklasplus.core.network.KlasApiContract.methods ||
                 request.method in com.icecream.kwklasplus.core.notification.ReminderBridgeContract.methods ||
-                request.method in setOf("shareTimetableImage", "requestSearchData", "setSearchOverlayOpen", "openSearchBoard", "openSearchAgent", "takeSearchContext")) &&
+                request.method == com.icecream.kwklasplus.core.notification.ReminderBridgeContract.notice ||
+                request.method in setOf("shareTimetableImage", "openNoticeSettings", "requestSearchData", "setSearchOverlayOpen", "openSearchBoard", "openSearchAgent", "takeSearchContext")) &&
             context.origin !in setOf("https://klasplus.yuntae.in", KLAS_PLUS_BASE)) return rejected(BridgeRejection.UNTRUSTED_ORIGIN)
         val method = LegacyBridgeCatalog.find(context.surface, request.method)
             ?: return rejected(BridgeRejection.UNKNOWN_METHOD)
