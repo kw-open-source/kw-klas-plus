@@ -3,7 +3,7 @@ import CoreImage.CIFilterBuiltins
 import UIKit
 
 enum LibraryQrImageRenderer {
-    static func image(from value: String, darkMode: Bool, dimension: CGFloat = 220) -> UIImage? {
+    static func image(from value: String, dimension: CGFloat = 220) -> UIImage? {
         guard !value.isEmpty else { return nil }
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(value.utf8)
@@ -12,7 +12,7 @@ enum LibraryQrImageRenderer {
 
         let colorFilter = CIFilter.falseColor()
         colorFilter.inputImage = output
-        colorFilter.color0 = CIColor(color: darkMode ? .white : .black)
+        colorFilter.color0 = CIColor(color: .black)
         colorFilter.color1 = CIColor(color: .clear)
         guard let colored = colorFilter.outputImage else { return nil }
 

@@ -98,10 +98,12 @@ struct LibraryQrSheet: View {
                                         .accessibilityIdentifier("library_qr_loading")
                                 } else if let image = state.image {
                                     Image(uiImage: image)
+                                        .renderingMode(.template)
                                         .interpolation(.none)
                                         .resizable()
                                         .scaledToFit()
                                         .frame(width: 220, height: 220)
+                                        .foregroundStyle(KlasTheme.onSurface)
                                         .accessibilityLabel("중앙도서관 출입증 QR")
                                         .accessibilityIdentifier("library_qr_image")
                                 } else {
