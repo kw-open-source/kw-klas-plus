@@ -16,7 +16,7 @@ flowchart LR
     G --> W["WidgetKit Extension\nSwiftUI TimelineProvider"]
     W --> D["고정 딥링크"]
     D --> L["메인 앱 잠금·로그인"]
-    L --> H["HomeCoordinator\ntimetable/calendar 탭"]
+    L --> H["HomeCoordinator\n시간표 탭의 시간표·캘린더 보기"]
 ```
 
 ## 데이터 공유와 보안
@@ -80,7 +80,7 @@ Xcode 27.1 (27A9275), iOS 27.0 시뮬레이터에서 확인했다.
 
 ## 진입·잠금·실패
 
-학사 위젯 탭 URL은 도서관 QR의 `kwklasplus://library-qr`와 분리한 고정 경로 `kwklasplus://widget/timetable`, `kwklasplus://widget/calendar`로 확정하고 정확한 scheme/host/path만 allowlist한다. Android의 `klasplus://widget/...`와 scheme이 다르므로 공통 `WidgetDestination`에서 명시적인 플랫폼 URI 매핑을 고정했다. 임의 URL, 쿼리, 외부 host를 WebView에 전달하지 않는다. `StartupRootView.onOpenURL`에 학사 목적지 라우팅을 추가하여 로그인/잠금 완료 뒤 `HomeCoordinator`의 timetable/calendar 탭을 연다. 도서관 QR의 단독 잠금 예외를 학사 위젯에 재사용하지 않는다. 인증 취소·세션 만료에는 보호된 화면을 열지 않는다.
+학사 위젯 탭 URL은 도서관 QR의 `kwklasplus://library-qr`와 분리한 고정 경로 `kwklasplus://widget/timetable`, `kwklasplus://widget/calendar`로 확정하고 정확한 scheme/host/path만 allowlist한다. Android의 `klasplus://widget/...`와 scheme이 다르므로 공통 `WidgetDestination`에서 명시적인 플랫폼 URI 매핑을 고정했다. 임의 URL, 쿼리, 외부 host를 WebView에 전달하지 않는다. `StartupRootView.onOpenURL`에 학사 목적지 라우팅을 추가하여 로그인/잠금 완료 뒤 `HomeCoordinator`의 시간표 탭의 시간표·캘린더 보기을 연다. 도서관 QR의 단독 잠금 예외를 학사 위젯에 재사용하지 않는다. 인증 취소·세션 만료에는 보호된 화면을 열지 않는다.
 
 스냅샷 누락·손상·미로그인·학기 불일치·현재 월 불일치를 별도의 placeholder로 처리한다. 네트워크 문제는 마지막 정상 데이터와 갱신 시각을 유지하되 전 계정의 데이터는 절대 재표시하지 않는다. 캘린더와 시간표의 WidgetKind를 분리하면 하나의 데이터 실패가 다른 위젯의 표시를 막지 않는다.
 
@@ -93,3 +93,5 @@ Xcode 27.1 (27A9275), iOS 27.0 시뮬레이터에서 확인했다.
 5. macOS Xcode 빌드·공통 iOS 타깃 테스트와 iOS simulator의 family/테마 시각 검증 뒤, **실기기**에서 최초 추가·앱 미실행 갱신/OS 지연·재부팅·저전력·Dynamic Type·계정 전환·로그아웃·PIN/Face ID 취소·App Group 파일 보호를 확인한다.
 
 WidgetKit 갱신 예산, 최초 조회 및 정확한 분 단위 표시는 Android JobScheduler/RemoteViews와 달리 OS가 통제한다. 이 차이는 구현 후 실기기 결과를 기록하고 패리티 매트릭스에 승인 차이로 명시한다.
+
+Android 빌드 38과 iOS 빌드 10부터 학사 위젯은 통합 시간표 경로 `/timetableTab`을 열고 위젯 종류에 맞게 `mode=timetable` 또는 `mode=calendar`를 전달한다. 기존 위젯 URI와 잠금 해제 경로는 유지한다. [ADR-007](ADR-007-native-home-navigation.md#시간표와-공지-탭)
