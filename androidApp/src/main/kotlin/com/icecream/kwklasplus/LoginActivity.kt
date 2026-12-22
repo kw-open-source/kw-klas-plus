@@ -397,12 +397,6 @@ class LoginActivity : AppCompatActivity() {
             LoginFunnelStep.Password -> submitLogin()
             LoginFunnelStep.Agreements -> {
                 if (lockSetupBusy || notificationBusy) return
-                if (appPreferences.getString(LoginFunnelStatus.KEY, null) != LoginFunnelStatus.SETUP) {
-                    funnelError = "설정 상태를 확인하지 못했어요. 다시 시도해 주세요."
-                    return
-                }
-                funnelError = null
-                funnelStep = LoginFunnelStep.Complete
                 finishFunnel()
             }
             LoginFunnelStep.AppLock, LoginFunnelStep.Notifications -> {
@@ -496,14 +490,13 @@ class LoginActivity : AppCompatActivity() {
 
     private fun finishFunnel() {
         if (
-            funnelStep != LoginFunnelStep.Complete ||
+            funnelStep != LoginFunnelStep.Agreements ||
             appPreferences.getString(LoginFunnelStatus.KEY, null) != LoginFunnelStatus.SETUP
         ) {
             funnelError = "설정 상태를 확인하지 못했어요. 다시 시도해 주세요."
             return
         }
         if (!appPreferences.edit().putString(LoginFunnelStatus.KEY, LoginFunnelStatus.COMPLETE).commit()) {
-            funnelStep = LoginFunnelStep.Agreements
             funnelError = "설정 완료 상태를 저장하지 못했어요. 다시 시도해 주세요."
             return
         }
