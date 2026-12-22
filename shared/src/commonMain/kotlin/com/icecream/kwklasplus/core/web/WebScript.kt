@@ -68,6 +68,11 @@ object LegacyWebScripts {
 }
 
 object NativeHomeTabScripts {
+    fun takeTimetableImage(): WebScript = WebScript(
+        "(function(){if(window!==window.top||location.origin!=='${KlasUrls.KLAS_PLUS_BASE}'||location.pathname!=='/timetableTab')return null;" +
+            "const png=window.klasTakeTimetableImage?.();return typeof png==='string'&&png.length<=4194304?png:null;})()",
+    )
+
     fun deadlineFeed(status: String, json: String): WebScript {
         require(status in setOf("READY", "PARTIAL", "FAILED"))
         val payload = JavaScriptEncoder.encodeText(json)

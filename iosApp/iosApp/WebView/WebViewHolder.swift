@@ -1,6 +1,8 @@
 import Foundation
 import Shared
 import UIKit
+import SwiftUI
+import Photos
 import WebKit
 
 // WKWebView 생성·보존·해제와 navigation/cookie store 연결
@@ -684,6 +686,29 @@ final class WebViewHolder: NSObject, ObservableObject {
         return klasContentOrigins.isTrustedVideoUrl(url: raw)
     }
 
+    func shareTimetableImage(_ png: Data) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = directory.appendingPathComponent("KLAS+ 시간표.png")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try png.write(to: url, options: .atomic)
+            guard let image = UIImage(data: png),
+                  let presenter = _webView?.klas_presentingViewController ?? UIView.klas_keyWindowRootViewController,
+                  presenter.presentedViewController == nil else {
+                Self.removeDownloadDirectory(for: url)
+                return
+            }
+            let preview = TimetablePreview(image: image, file: TimetablePreviewFile(url))
+            let sheet = UIHostingController(rootView: preview)
+            sheet.modalPresentationStyle = .pageSheet
+            sheet.sheetPresentationController?.prefersGrabberVisible = true
+            presenter.present(sheet, animated: true)
+        } catch {
+            Self.removeDownloadDirectory(for: url)
+            downloadErrorMessage = "시간표 이미지를 공유하지 못했어요."
+        }
+    }
+
     private func presentShareSheet(url: URL, deleteWhenDone: Bool) {
         guard FileManager.default.fileExists(atPath: url.path) else {
             if deleteWhenDone {
@@ -847,5 +872,104 @@ private final class UIRelay: NSObject, WKUIDelegate {
         completionHandler: @escaping ([URL]?) -> Void
     ) {
         owner?.handleOpenPanel(allowMultiple: parameters.allowsMultipleSelection, completionHandler: completionHandler)
+    }
+}
+
+private final class TimetablePreviewFile {
+    let url: URL
+    init(_ url: URL) { self.url = url }
+    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+}
+
+private struct TimetablePreview: View {
+    let image: UIImage
+    let file: TimetablePreviewFile
+    @Environment(\.dismiss) private var dismiss
+    @State private var saving = false
+    @State private var saved = false
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .accessibilityLabel("시간표 미리보기")
+                    .padding(12)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { dismiss() }
+                        .disabled(saving)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { actions }
+                    VStack(spacing: 8) { actions }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(.bar)
+            }
+        }
+        .interactiveDismissDisabled(saving)
+        .alert("이미지를 저장하지 못했어요", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("확인", role: .cancel) {}
+        } message: { Text(failure ?? "") }
+    }
+
+    @ViewBuilder private var actions: some View {
+        ShareLink(item: file.url) {
+            Label("공유", systemImage: "square.and.arrow.up")
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .tint(.primary)
+        .disabled(saving)
+
+        Button { Task { await save() } } label: {
+            HStack(spacing: 8) {
+                if saving {
+                    ProgressView()
+                    Text("저장 중")
+                } else {
+                    Label(saved ? "저장 완료" : "이미지 저장",
+                          systemImage: saved ? "checkmark" : "arrow.down.to.line")
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .tint(.primary)
+        .disabled(saving || saved)
+    }
+
+    @MainActor private func save() async {
+        guard !saving && !saved else { return }
+        saving = true
+        defer { saving = false }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            failure = "설정에서 KLAS+의 사진 추가 권한을 허용해 주세요."
+            return
+        }
+        let url = file.url
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+            }
+            saved = true
+        } catch {
+            failure = "잠시 후 다시 시도해 주세요."
+        }
     }
 }

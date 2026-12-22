@@ -17,6 +17,7 @@ interface HomeBridgeHost {
     fun syncCalendar()
     fun openWebViewBottomSheet()
     fun closeWebViewBottomSheet()
+    fun shareTimetableImage()
     fun openOptionsMenu()
     fun openYearHakgiBottomSheet()
     fun reload()

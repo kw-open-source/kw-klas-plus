@@ -5,6 +5,11 @@ import XCTest
 @testable import kw_klas_plus
 
 final class IosHomeHostTests: XCTestCase {
+    func testHostAppDeclaresPhotoLibraryAddUsageForTimetableExport() {
+        let description = Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") as? String
+        XCTAssertFalse(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
     @MainActor
     func testDeployedDemoAlertReturnsToJavaScriptWithoutBlockingWebInput() throws {
         XCTAssertTrue(DemoSession.shared.begin(accountId: "0000000000", password: "KlasplusDemo!123"))
@@ -820,6 +825,7 @@ private final class RecordingHomeHost: HomeBridgeHost {
     func syncCalendar() {}
     func openWebViewBottomSheet() {}
     func closeWebViewBottomSheet() {}
+    func shareTimetableImage() {}
     func openOptionsMenu() {}
     func openYearHakgiBottomSheet() {}
     func reload() {}

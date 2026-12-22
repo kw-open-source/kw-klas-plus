@@ -40,6 +40,7 @@ class KlasNativeBridgeWebContractTest {
             "openLibraryQR",
             "openLibraryQRSettingsModal",
             "openOnlineLecture",
+            "shareTimetableImage",
             "openOptionsMenu",
             "openPage",
             "openQRScan",

@@ -43,8 +43,8 @@ class BridgeValidatorTest {
 
     @Test
     fun catalogCapturesEveryLegacyMethodSignature() {
-        assertEquals(94, LegacyBridgeCatalog.methods.values.sumOf { it.size })
-        assertEquals(94, BridgeMethodId.entries.size)
+        assertEquals(95, LegacyBridgeCatalog.methods.values.sumOf { it.size })
+        assertEquals(95, BridgeMethodId.entries.size)
         assertTrue(LegacyBridgeCatalog.methods.all { (surface, methods) ->
             methods.all { BridgeMethodId.from(surface, it.name) != null }
         })
@@ -68,6 +68,16 @@ class BridgeValidatorTest {
         assertEquals(BridgeValidationResult.Rejected(BridgeRejection.UNTRUSTED_ORIGIN),validator.validate(r,context(BridgeSurface.HOME,origin="https://klas.kw.ac.kr")))
         assertEquals(BridgeValidationResult.Rejected(BridgeRejection.NOT_MAIN_FRAME),validator.validate(r,context(BridgeSurface.HOME,isMainFrame=false)))
         assertEquals(BridgeValidationResult.Rejected(BridgeRejection.UNKNOWN_METHOD),validator.validate(request("setCalendarReminder",BridgeValue.Text("{}")),context(BridgeSurface.SETTINGS)))
+    }
+
+    @Test
+    fun timetableImageSharingIsOnlyAvailableToTheProductHomeFrame() {
+        val command = request("shareTimetableImage")
+        assertIs<BridgeValidationResult.Accepted>(validator.validate(command, context(BridgeSurface.HOME)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(command, context(BridgeSurface.SETTINGS)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(command, context(BridgeSurface.HOME, origin = "https://klas.kw.ac.kr")))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(command, context(BridgeSurface.HOME, isMainFrame = false)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(request("shareTimetableImage", BridgeValue.Text("image")), context(BridgeSurface.HOME)))
     }
 
     @Test

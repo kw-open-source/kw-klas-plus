@@ -27,6 +27,7 @@ object LegacyBridgeCatalog {
             method("syncCalendar"),
             method("openWebViewBottomSheet"),
             method("closeWebViewBottomSheet"),
+            method("shareTimetableImage"),
             method("openOptionsMenu"),
             method("openYearHakgiBottomSheet"),
             method("reload"),

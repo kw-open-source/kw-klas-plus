@@ -1291,6 +1291,25 @@ final class HomeBridgeHostAdapter: HomeBridgeHost {
         }
     }
 
+    func shareTimetableImage() {
+        Task { @MainActor in
+            guard let coordinator, let holder = coordinator.homeHolder else { return }
+            let generation = holder.navigationGeneration
+            holder.evaluate(NativeHomeTabScripts.shared.takeTimetableImage()) { [weak holder, weak coordinator] result in
+                guard let holder, holder.navigationGeneration == generation, !holder.isDisposed,
+                      coordinator?.homeHolder === holder, coordinator?.currentTab == "timetable" else { return }
+                guard let encoded = result as? String, encoded.count <= 4194304,
+                      let data = Data(base64Encoded: encoded), data.starts(with: [137,80,78,71,13,10,26,10]),
+                      let image = UIImage(data: data), image.size.width <= 2048, image.size.height <= 4096,
+                      let png = image.pngData() else {
+                    coordinator?.showToast("시간표 이미지를 만들지 못했어요.")
+                    return
+                }
+                holder.shareTimetableImage(png)
+            }
+        }
+    }
+
     func openOptionsMenu() {
         Task { @MainActor in coordinator?.showOptionsMenu = true }
     }

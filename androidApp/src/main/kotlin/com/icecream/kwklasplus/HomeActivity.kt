@@ -246,6 +246,7 @@ class HomeActivity : AppCompatActivity() {
     lateinit var loadingDialog: ComposeLoadingDialog
     lateinit var yearHakgiList: Array<String>
     var yearHakgi: String = ""
+    internal var timetablePreview by mutableStateOf<TimetablePreview?>(null)
     var isOpenWebViewBottomSheet by mutableStateOf(false)
     lateinit var onBackPressedCallback: OnBackPressedCallback
     var main: View? = null
@@ -411,6 +412,9 @@ class HomeActivity : AppCompatActivity() {
                         } else {
                             com.icecream.kwklasplus.feature.startup.AuthenticationLoadingScreen("홈 피드를 불러오는 중", playEntrance = false)
                         }
+                    }
+                    timetablePreview?.let { preview ->
+                        TimetablePreviewSheet(preview) { timetablePreview = null }
                     }
                     if (!isInitialPageLoading && currentTab.isNotEmpty() && !isOpenWebViewBottomSheet && !isSearchOverlayOpen &&
                         !isIdCardModalActive && bottomNavigationSize.height > 0 &&
@@ -1729,6 +1733,12 @@ class HomeBridgeDelegate(private val homeActivity: HomeActivity) {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    fun shareTimetableImage() {
+        homeActivity.runOnUiThread {
+            homeActivity.shareTimetablePng()
         }
     }
 

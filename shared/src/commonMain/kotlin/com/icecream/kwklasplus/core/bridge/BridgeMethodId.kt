@@ -25,6 +25,7 @@ enum class BridgeMethodId(
     HOME_SYNC_CALENDAR(BridgeSurface.HOME, "syncCalendar"),
     HOME_OPEN_WEB_VIEW_BOTTOM_SHEET(BridgeSurface.HOME, "openWebViewBottomSheet"),
     HOME_CLOSE_WEB_VIEW_BOTTOM_SHEET(BridgeSurface.HOME, "closeWebViewBottomSheet"),
+    HOME_SHARE_TIMETABLE_IMAGE(BridgeSurface.HOME, "shareTimetableImage"),
     HOME_OPEN_OPTIONS_MENU(BridgeSurface.HOME, "openOptionsMenu"),
     HOME_OPEN_YEAR_HAKGI_BOTTOM_SHEET(BridgeSurface.HOME, "openYearHakgiBottomSheet"),
     HOME_RELOAD(BridgeSurface.HOME, "reload"),

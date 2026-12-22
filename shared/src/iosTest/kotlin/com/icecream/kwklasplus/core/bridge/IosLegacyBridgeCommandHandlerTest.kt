@@ -169,6 +169,7 @@ private class RecordingHomeHost : HomeBridgeHost {
     }
     override fun openWebViewBottomSheet() = Unit
     override fun closeWebViewBottomSheet() = Unit
+    override fun shareTimetableImage() = Unit
     override fun openOptionsMenu() = Unit
     override fun openYearHakgiBottomSheet() = Unit
     override fun reload() = Unit

@@ -116,7 +116,7 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 
 | Surface | 메서드 |
 |---|---|
-| Home | `changeTab`, `evaluate`, `openPage`, `openExternalPage`, `completePageLoad`, `openLibraryQR`, `openLibraryQRSettingsModal`, `openLectureActivity`, `qrCheckIn`, `openDateTimePicker`, `syncCalendar`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `openOptionsMenu`, `openYearHakgiBottomSheet`, `reload`, `performHapticFeedback`, `requestIdCardQRValue`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
+| Home | `shareTimetableImage`, `changeTab`, `evaluate`, `openPage`, `openExternalPage`, `completePageLoad`, `openLibraryQR`, `openLibraryQRSettingsModal`, `openLectureActivity`, `qrCheckIn`, `openDateTimePicker`, `syncCalendar`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `openOptionsMenu`, `openYearHakgiBottomSheet`, `reload`, `performHapticFeedback`, `requestIdCardQRValue`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
 | Lecture | `completePageLoad`, `openPage`, `getBoardPath`, `openBoardList`, `openBoardView`, `openExternalLink`, `evaluteKLASScript`, `openOnlineLecture`, `openLecturePlan`, `openQRScan`, `openWebViewBottomSheet`, `closeWebViewBottomSheet` |
 | Board | `openPage`, `openExternalLink`, `completePageLoad` |
 | Lecture plan | `completePageLoad`, `openPage`, `openExternalPage` |
@@ -135,7 +135,9 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 | 학기·설정 | `window.updateYearHakgiBtnText(1)`, `window.setDateTime(2)`, `window.receiveTheme(1)`, `window.receiveYearHakgi(1)`, `window.receiveVersion(1)`, `window.onAppLockSettingChanged(1)`, `window.onBiometricSettingChanged(1)` |
 | 화면 제어 | `window.closeWebViewBottomSheet(0)`, `window.pageReload(0)` |
 
-홈 화면의 네이티브 하단 탭(`feed`, `timetable`, `calendar`, `menu`)은 `window.klasNativeNavigate(tab)`을 호출합니다. 웹은 이를 받아 기존 탭 경로로 `router.push`하고, 이동 후 기존 `changeTab(tab)`으로 네이티브 선택 상태를 동기화하며 `completePageLoad`로 화면 데이터를 다시 요청합니다. 웹에 함수가 없는 구버전에서는 검증된 KLAS+ 탭 URL로 이동합니다. Android는 `location.assign`, iOS는 기존 `WebViewHolder.load` 경로를 사용합니다. 웹의 기존 bottom navigation은 새 앱 배포가 확인된 후 제거하고, 구 앱에는 유지해야 합니다. 네이티브 탭은 홈 WebView에만 표시합니다.
+시간표 이미지 공유는 Home 최상위 제품 origin에서 인자 없는 `shareTimetableImage()`를 호출합니다. Native는 `/timetableTab`의 일회성 `klasTakeTimetableImage()`에서 최대 4 MiB Base64를 읽고 PNG 크기(최대 2048×4096)를 확인해 재인코딩합니다. Android 38·iOS 10부터 시간표 미리보기 시트에서 공유 또는 이미지 저장을 선택합니다. 공유에는 iOS 임시 디렉터리와 Android 전용 캐시 FileProvider를 사용하고, 저장 시에만 iOS 사진 추가 권한 또는 Android MediaStore를 사용합니다. 서버에 업로드하지 않습니다.
+
+홈 화면의 네이티브 하단 탭(`feed`, `timetable`, `calendar`, `menu`)은 `window.klasNativeNavigate(tab)`을 호출합니다. 웹은 이를 받아 기존 탭 경로로 `router.push`하고, 이동 후 기존 `changeTab(tab)`으로 네이티브 선택 상태를 동기화하며 `completePageLoad`로 화면 데이터를 다시 요청합니다. Android 38·iOS 10부터 시간표와 캘린더 위젯은 `/timetableTab`의 `mode=timetable` 또는 `mode=calendar`로 진입합니다. 일반 진입은 웹이 마지막 모드를 복원하고, 활성 시간표 탭을 다시 누르면 `klasNativeNavigate("timetable")`로 모드를 전환합니다. 구버전의 `/calendar` 경로는 유지합니다. 웹에 함수가 없는 구버전에서는 검증된 KLAS+ 탭 URL로 이동합니다. Android는 `location.assign`, iOS는 기존 `WebViewHolder.load` 경로를 사용합니다. 웹의 기존 bottom navigation은 새 앱 배포가 확인된 후 제거하고, 구 앱에는 유지해야 합니다. 네이티브 탭은 홈 WebView에만 표시합니다.
 
 iPadOS 26 이상 iOS 홈 WebView에는 헤더 배치용 CSS 변수를 `<html>` 인라인 스타일로 주입하고, 창 크기가 바뀌거나 문서를 새로 읽을 때 다시 넣습니다. `--klas-window-controls-inset-left`는 창 제어 버튼과 창 모서리를 피해 헤더를 시작할 수 있는 왼쪽 위치(px)입니다. 전체 화면에서는 창 제어 버튼이 헤더 줄과 겹치지 않고, 창 모드에서 전체 화면으로 바꾼 직후에는 시스템이 창 모드 값을 그대로 주므로 창 모드에서만 넣고 그 밖에는 0px을 넣습니다. 웹은 `max()`로 기존 여백과 비교해 적용합니다. `--klas-top-bar-top`·`--klas-top-bar-height`는 iPad 상단 탭 바나 창 제어 버튼이 놓이는 줄의 WebView 기준 위치와 높이이며, 웹 헤더 줄을 이 줄에 맞춰 창 제어 버튼·탭 바·헤더 버튼을 한 줄에 둡니다. 탭 바가 아래에 있는 전체 화면이거나 이 줄이 상태 바와 겹치면 두 변수를 지우고 기존 헤더 배치를 씁니다. 변수가 없으면 웹은 기존 배치를 쓰므로 구버전 앱·Android·브라우저와 배포 순서에 묶이지 않습니다. 값은 JS 인자로 전달하고 스크립트 문자열에 이어 붙이지 않습니다.
 
