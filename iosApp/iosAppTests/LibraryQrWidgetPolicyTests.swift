@@ -126,6 +126,34 @@ final class LibraryQrWidgetPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testUnconfiguredWidgetWaitsForColdStartSessionBeforeOpeningSettings() {
+        let suite = "com.icecream.kwklasplus.test.libraryqr.restore.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keychain = IosKeychainSecureStore(service: suite)
+        let authRuntime = IosAuthRuntime.companion.createForTests(defaults: defaults, secureStore: keychain)
+        let lockController = AppLockController(store: authRuntime.dependencies.appLockStore)
+        var authenticated = false
+        let controller = LibraryQrController(
+            service: authRuntime.dependencies.libraryService,
+            appLock: lockController,
+            isSessionAuthenticated: { authenticated }
+        )
+
+        XCTAssertTrue(controller.handleOpenURL(LibraryQrWidgetFixtures.deepLinkQr, isRestoringSession: true))
+        XCTAssertNil(controller.presentedSheet)
+        XCTAssertNil(lockController.mode)
+
+        authenticated = true
+        controller.consumePendingWidgetSettings()
+        XCTAssertEqual(controller.presentedSheet, .settings)
+
+        controller.presentedSheet = nil
+        controller.consumePendingWidgetSettings()
+        XCTAssertNil(controller.presentedSheet)
+    }
+
+    @MainActor
     func testUnconfiguredWidgetRequiresUnlockWhenAppLockEnabled() {
         let suite = "com.icecream.kwklasplus.test.libraryqr.unconfig.lock.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

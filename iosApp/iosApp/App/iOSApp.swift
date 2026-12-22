@@ -34,20 +34,32 @@ struct iOSApp: App {
 private struct LaunchHostView: View {
     @State private var startupMounted = false
     @State private var splashVisible = true
+    @State private var skipsLaunchSplash = false
+    @State private var pendingURL: URL?
 
     var body: some View {
         ZStack {
             if startupMounted {
-                StartupRootView(splashVisible: $splashVisible)
+                StartupRootView(splashVisible: $splashVisible, pendingURL: $pendingURL)
             }
-            LaunchOverlay(loading: splashVisible)
-                .zIndex(1)
+            if !skipsLaunchSplash {
+                LaunchOverlay(loading: splashVisible)
+                    .zIndex(1)
+            }
         }
         .background(KlasTheme.background.ignoresSafeArea())
-        .task {
+        .onOpenURL { url in
+            if LibraryQrRouter.isLibraryQrURL(url) {
+                skipsLaunchSplash = true
+            }
+            pendingURL = url
+        }
+        .task(id: skipsLaunchSplash) {
             guard !startupMounted else { return }
             // 첫 로고 프레임이 표시될 여유를 준 뒤 앱 의존성을 초기화한다.
-            do { try await Task.sleep(nanoseconds: 32_000_000) } catch { return }
+            if !skipsLaunchSplash {
+                do { try await Task.sleep(nanoseconds: 32_000_000) } catch { return }
+            }
             _ = iOSApp.installStartupServices
             startupMounted = true
         }

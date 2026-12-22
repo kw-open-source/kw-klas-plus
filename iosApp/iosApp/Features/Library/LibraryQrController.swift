@@ -51,6 +51,7 @@ final class LibraryQrController: ObservableObject {
     private var fetchGeneration = 0
     private var isRetry = false
     private var settingsSource: LibraryQrSettingsSource = .qr
+    private var pendingWidgetSettings = false
     var onWebIdCardRefreshNeeded: (() -> Void)?
     var isTimerRunning: Bool { refreshTask != nil }
 
@@ -97,28 +98,32 @@ final class LibraryQrController: ObservableObject {
         restoreBrightness()
     }
 
-    func handleOpenURL(_ url: URL) -> Bool {
+    func handleOpenURL(_ url: URL, isRestoringSession: Bool = false) -> Bool {
         switch LibraryQrRouter.resolveRoute(
             url: url,
             hasConfiguredCredentials: service.hasConfiguredCredentials()
         ) {
         case .openQrDirectly:
+            pendingWidgetSettings = false
             presentWidgetQr()
             return true
         case .routeToSettings:
-            if isSessionAuthenticated() {
-                presentWidgetSettings()
-            } else {
-                presentLoggedOutWidgetNotice()
-            }
+            pendingWidgetSettings = true
+            if !isRestoringSession { consumePendingWidgetSettings() }
             return true
         case nil:
             return false
         }
     }
 
-    private func presentLoggedOutWidgetNotice() {
-        ToastBanner.show(setupNoticeMessage)
+    func consumePendingWidgetSettings() {
+        guard pendingWidgetSettings else { return }
+        pendingWidgetSettings = false
+        if isSessionAuthenticated() {
+            presentWidgetSettings()
+        } else {
+            ToastBanner.show(setupNoticeMessage)
+        }
     }
 
     func presentQrFromApp() {
@@ -150,6 +155,7 @@ final class LibraryQrController: ObservableObject {
 
     func handleScenePhase(_ phase: ScenePhase) {
         if phase == .background {
+            pendingWidgetSettings = false
             dismissQr(restoreLock: true)
         }
     }
@@ -203,7 +209,7 @@ final class LibraryQrController: ObservableObject {
 
     private func presentWidgetSettings() {
         appLock.presentUnlock { [weak self] success in
-            guard success, let self else { return }
+            guard success, let self, self.isSessionAuthenticated() else { return }
             self.qrState.isWidgetEntry = false
             self.settingsSource = .qr
             self.presentSettings()
