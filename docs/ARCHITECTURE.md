@@ -53,7 +53,7 @@ iOS 앱과 위젯 확장은 App Group의 `academic_session.lock`을 `flock`으�
 
 LoginCaptcha 결과가 3 이상이면 자동 입력 방지 문자 단계에서 중단한다. LoginConfirm의 2차 인증·임시 비밀번호 플래그와 fieldErrors의 자격증명 불일치를 각각 구분한다. 신규 로그인에서는 불일치만 입력 아래 표시하고 재접속 오류는 대화상자로 안내한다. 문의는 사용자가 명시적으로 동의한 뒤 메일 작성 화면을 연다. 문의 공유를 취소하면 기존 오류 안내로 돌아간다. 응답 요약은 초기 로그인 페이지 GET부터 요청별 진행 여부, 허용된 HTTP 상태, 결과 플래그와 건수로 구성하며 요청·응답 원문, 서버 오류 원문, 키, 학번, 비밀번호, 로그인 토큰과 SESSION은 포함하지 않는다.
 
-신규 수동 로그인은 학번 입력과 약관 안내 → 10자리 입력 시 자동 이동 → 비밀번호 입력과 로그인 버튼으로 동의 → 공통 HTTP KLAS 인증 → 앱 잠금·마감 알림 선택 설정 → 완료와 홈 진입 순서로 진행합니다. 인증 실패 후 비밀번호 화면에서 다시 시도할 수 있습니다. 기존 setup 상태는 선택 설정에서 재개합니다. Android 일반 설정 키 `login_funnel_status`는 `not_started`, `authenticating`, `setup`, `complete` 중 하나로 저장합니다. 앱 프로세스 시작 시 이 키가 없는 기존 설치는 `kwID` 계정 식별자가 있으면 한 번만 `complete`로, 없으면 `not_started`로 이전합니다. 이전 기록에 실패해 키가 여전히 없더라도 홈과 QR 위젯은 차단합니다. `complete`만 홈·위젯을 허용하고, `authenticating` 또는 `setup` 상태에서 앱이 재시작되면 남은 퍼널을 표시합니다. 실제 KLAS 인증·세션 관찰은 기존 `LoginUseCase`와 `SessionCoordinator`를 사용합니다. 자세한 결정과 이용약관 URL은 [ADR-009](adr/ADR-009-login-funnel.md)를 따릅니다.
+신규 수동 로그인은 학번 입력과 약관 안내 → 10자리 입력 시 자동 이동 → 비밀번호 입력과 로그인 버튼으로 동의 → 공통 HTTP KLAS 인증 → 앱 잠금·마감 알림·공지사항 알림 선택 설정 → 완료와 홈 진입 순서로 진행합니다. 인증 실패 후 비밀번호 화면에서 다시 시도할 수 있습니다. 기존 setup 상태는 선택 설정에서 재개합니다. Android 일반 설정 키 `login_funnel_status`는 `not_started`, `authenticating`, `setup`, `complete` 중 하나로 저장합니다. 앱 프로세스 시작 시 이 키가 없는 기존 설치는 `kwID` 계정 식별자가 있으면 한 번만 `complete`로, 없으면 `not_started`로 이전합니다. 이전 기록에 실패해 키가 여전히 없더라도 홈과 QR 위젯은 차단합니다. `complete`만 홈·위젯을 허용하고, `authenticating` 또는 `setup` 상태에서 앱이 재시작되면 남은 퍼널을 표시합니다. 실제 KLAS 인증·세션 관찰은 기존 `LoginUseCase`와 `SessionCoordinator`를 사용합니다. 자세한 결정과 이용약관 URL은 [ADR-009](adr/ADR-009-login-funnel.md)를 따릅니다.
 
 출입증 전화번호는 기존 `library_phone` 값이 있으면 재사용합니다. Android는 새 번호를 직접 입력하며 전화번호 읽기 권한을 요청하지 않습니다. iOS는 회선 번호를 직접 읽는 공개 API가 없어 전화번호 자동 완성과 직접 입력을 사용합니다. 사용자가 출입증 저장을 선택할 때에만 기존 `library_phone` 키에 기록합니다.
 
@@ -116,13 +116,13 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 
 | Surface | 메서드 |
 |---|---|
-| Home | `shareTimetableImage`, `changeTab`, `evaluate`, `openPage`, `openExternalPage`, `completePageLoad`, `openLibraryQR`, `openLibraryQRSettingsModal`, `openLectureActivity`, `qrCheckIn`, `openDateTimePicker`, `syncCalendar`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `openOptionsMenu`, `openYearHakgiBottomSheet`, `reload`, `performHapticFeedback`, `requestIdCardQRValue`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
+| Home | `shareTimetableImage`, `openNoticeSettings`, `changeTab`, `evaluate`, `openPage`, `openExternalPage`, `completePageLoad`, `openLibraryQR`, `openLibraryQRSettingsModal`, `openLectureActivity`, `qrCheckIn`, `openDateTimePicker`, `syncCalendar`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `openOptionsMenu`, `openYearHakgiBottomSheet`, `reload`, `performHapticFeedback`, `requestIdCardQRValue`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
 | Lecture | `completePageLoad`, `openPage`, `getBoardPath`, `openBoardList`, `openBoardView`, `openExternalLink`, `evaluteKLASScript`, `openOnlineLecture`, `openLecturePlan`, `openQRScan`, `openWebViewBottomSheet`, `closeWebViewBottomSheet` |
 | Board | `openPage`, `openExternalLink`, `completePageLoad` |
 | Lecture plan | `completePageLoad`, `openPage`, `openExternalPage` |
 | Link | `openPage`, `openLecturePlanPage`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `completePageLoad` |
 | Video | `completePageLoad`, `openExternalLink`, `openInKLAS`, `requestOnlineLecture`, `receivePlayerStates`, `receiveInitSpeed`, `receiveVideoData`, `receiveVideoURL`, `performHapticFeedback` |
-| Settings | `completePageLoad`, `changeAppTheme`, `openYearHakgiSelectModal`, `openLibraryQRSettingsModal`, `openExternalLink`, `performHapticFeedback`, `setAppLockEnabled`, `setAppLockPassword`, `setBiometricEnabled`, `getAppLockSettings`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
+| Settings | `openNoticeNotificationSettings`, `completePageLoad`, `changeAppTheme`, `openYearHakgiSelectModal`, `openLibraryQRSettingsModal`, `openExternalLink`, `performHapticFeedback`, `setAppLockEnabled`, `setAppLockPassword`, `setBiometricEnabled`, `getAppLockSettings`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
 
 ### Native → Web callback
 
@@ -137,7 +137,7 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 
 시간표 이미지 공유는 Home 최상위 제품 origin에서 인자 없는 `shareTimetableImage()`를 호출합니다. Native는 `/timetableTab`의 일회성 `klasTakeTimetableImage()`에서 최대 4 MiB Base64를 읽고 PNG 크기(최대 2048×4096)를 확인해 재인코딩합니다. Android 38·iOS 10부터 시간표 미리보기 시트에서 공유 또는 이미지 저장을 선택합니다. 공유에는 iOS 임시 디렉터리와 Android 전용 캐시 FileProvider를 사용하고, 저장 시에만 iOS 사진 추가 권한 또는 Android MediaStore를 사용합니다. 서버에 업로드하지 않습니다.
 
-홈 화면의 네이티브 하단 탭(`feed`, `timetable`, `calendar`, `menu`)은 `window.klasNativeNavigate(tab)`을 호출합니다. 웹은 이를 받아 기존 탭 경로로 `router.push`하고, 이동 후 기존 `changeTab(tab)`으로 네이티브 선택 상태를 동기화하며 `completePageLoad`로 화면 데이터를 다시 요청합니다. Android 38·iOS 10부터 시간표와 캘린더 위젯은 `/timetableTab`의 `mode=timetable` 또는 `mode=calendar`로 진입합니다. 일반 진입은 웹이 마지막 모드를 복원하고, 활성 시간표 탭을 다시 누르면 `klasNativeNavigate("timetable")`로 모드를 전환합니다. 구버전의 `/calendar` 경로는 유지합니다. 웹에 함수가 없는 구버전에서는 검증된 KLAS+ 탭 URL로 이동합니다. Android는 `location.assign`, iOS는 기존 `WebViewHolder.load` 경로를 사용합니다. 웹의 기존 bottom navigation은 새 앱 배포가 확인된 후 제거하고, 구 앱에는 유지해야 합니다. 네이티브 탭은 홈 WebView에만 표시합니다.
+홈 화면의 네이티브 하단 탭(`feed`, `timetable`, `notice`, `menu`)은 `window.klasNativeNavigate(tab)`을 호출합니다. 웹은 이를 받아 기존 탭 경로로 `router.push`하고, 이동 후 기존 `changeTab(tab)`으로 네이티브 선택 상태를 동기화하며 `completePageLoad`로 화면 데이터를 다시 요청합니다. 공지 탭은 학기 쿼리 없이 `/notice`로 이동합니다. Android 38·iOS 10부터 시간표와 캘린더 위젯은 `/timetableTab`의 `mode=timetable` 또는 `mode=calendar`로 진입합니다. 일반 진입은 웹이 마지막 모드를 복원하고, 활성 시간표 탭을 다시 누르면 `klasNativeNavigate("timetable")`로 모드를 전환합니다. 구버전의 `/calendar` 경로는 유지합니다. 웹에 함수가 없거나 명시적으로 false를 반환하면 검증된 KLAS+ 탭 URL로 이동합니다. Android는 `location.assign`, iOS는 기존 `WebViewHolder.load` 경로를 사용합니다. 웹의 기존 bottom navigation은 새 앱 배포가 확인된 후 제거하고, 구 앱에는 유지해야 합니다. 네이티브 탭은 홈 WebView에만 표시합니다.
 
 iPadOS 26 이상 iOS 홈 WebView에는 헤더 배치용 CSS 변수를 `<html>` 인라인 스타일로 주입하고, 창 크기가 바뀌거나 문서를 새로 읽을 때 다시 넣습니다. `--klas-window-controls-inset-left`는 창 제어 버튼과 창 모서리를 피해 헤더를 시작할 수 있는 왼쪽 위치(px)입니다. 전체 화면에서는 창 제어 버튼이 헤더 줄과 겹치지 않고, 창 모드에서 전체 화면으로 바꾼 직후에는 시스템이 창 모드 값을 그대로 주므로 창 모드에서만 넣고 그 밖에는 0px을 넣습니다. 웹은 `max()`로 기존 여백과 비교해 적용합니다. `--klas-top-bar-top`·`--klas-top-bar-height`는 iPad 상단 탭 바나 창 제어 버튼이 놓이는 줄의 WebView 기준 위치와 높이이며, 웹 헤더 줄을 이 줄에 맞춰 창 제어 버튼·탭 바·헤더 버튼을 한 줄에 둡니다. 탭 바가 아래에 있는 전체 화면이거나 이 줄이 상태 바와 겹치면 두 변수를 지우고 기존 헤더 배치를 씁니다. 변수가 없으면 웹은 기존 배치를 쓰므로 구버전 앱·Android·브라우저와 배포 순서에 묶이지 않습니다. 값은 JS 인자로 전달하고 스크립트 문자열에 이어 붙이지 않습니다.
 
@@ -148,6 +148,8 @@ iPadOS 26 이상 iOS 홈 WebView에는 헤더 배치용 CSS 변수를 `<html>` �
 QR 출석, 앱 잠금, PIP, 위젯, 파일·외부 URL은 공통 요청/결과와 OS 실행을 분리합니다.
 
 Android QR 출석은 Google Code Scanner를 먼저 호출합니다. 스캐너 초기화·실행 실패, 모듈 미설치, 사용할 수 없거나 오래된 Google Play 서비스, Google 스캐너 카메라 권한 오류가 발생하면 앱 카메라 권한을 확인하고 CameraX 미리보기로 전환합니다. 기존 Google 스캐너 취소는 출석 화면을 닫습니다. 앱에 카메라 권한이 없으면 폴백에서만 요청하며, 거부하면 출석 요청을 보내지 않습니다. ZXing은 기기에서 QR만 읽으며, 카메라 프레임은 저장·전송하지 않고 폴백 화면의 캡처를 차단합니다. 스캔 결과는 기존 출석 요청에만 사용하고 로그에 남기지 않습니다.
+
+공개 공지 푸시는 [ADR-018](adr/ADR-018-public-notice-push.md)을 따릅니다. Home의 신뢰된 최상위 프레임에서는 Android 38/iOS 10부터 `openNoticeSettings(keyword)`로 설정을 열며 빈 문자열은 일반 진입입니다. 검색어는 사용자 확인 후에만 등록합니다. Settings의 신뢰된 최상위 프레임에서만 인자 없는 `openNoticeNotificationSettings`를 허용합니다. Native가 기기 설정 `public_notice_v1`에 선택·키워드·토픽 동기화 상태를 보존합니다. 공지 API는 KLAS 쿠키와 분리하고 외부 리디렉션을 차단합니다. 위조된 알림 링크에 대비해 버전·필드·HTTPS 호스트를 검증하고 앱 잠금 확인 후 브리지 없는 브라우저로 엽니다. FCM 토큰과 키워드는 브리지나 진단 로그에 전달하지 않습니다. iOS는 중복 재구독을 피하기 위해 토큰 원문을 앱 설정에 남기지 않고 SHA-256 지문만 보관합니다. 구독을 갱신하는 동안 이전 토큰의 응답은 무시합니다.
 
 DEADLINE 알림은 [ADR-011](adr/ADR-011-deadline-notifications.md)을 따릅니다. 캘린더 일정 알림은 제거하며 기존 CRUD·위젯은 유지합니다. ReminderEngine은 최신 전체 조회·60초 신선도, KST 항목별 하루 한 번 claim, 새 항목 추가 안내, 계정 generation/설정 revision/최신 request 검사를 소유합니다. 홈 피드는 새 DeadlineRepository 응답만 전달하며 같은 응답의 알림 projection으로 과목·종류·건수·남은 시간을 구성합니다. 실패 시 과거 feed로 fallback하지 않습니다.
 
@@ -192,7 +194,7 @@ Android·iOS 홈은 전체 학기 식별자를 유지하고 선택 학기의 과
 
 이 변경을 롤백할 때에는 수정 커밋을 되돌립니다. 새 비밀 저장 키나 데이터 이전은 없으며, 세대·잠금 파일은 삭제하지 않아도 됩니다. 이전 앱은 이 파일을 사용하지 않아 위젯 동시 실행의 보호가 사라집니다.
 
-앱 잠금과 곧 마감되는 할 일 알림은 인증 후 마지막 온보딩 화면에서 함께 안내합니다. 전체 메뉴 첫 진입에는 도서관 출입증을 안내하며 이미 설정된 경우 생략합니다. `setup_prompt_seen_*` 일반 설정은 설치별 표시 이력이며 실제 노출 시 기록합니다. 하단 안내는 배경 터치를 막지 않는 작은 오버레이이며 X로 닫을 수 있습니다. 앱 잠금과 알림의 상태 조회는 다른 단계를 자동 진행시키지 않습니다. 기존 `login_funnel_status`·브리지 메서드·권한 CTA 및 인증 저장 경계는 유지합니다.
+인증 후 마지막 온보딩 화면에서 앱 잠금, 곧 마감되는 할 일 알림, 공지사항 알림을 안내합니다. 공지사항 스위치를 켜면 네이티브 설정에서 게시판과 알림 권한을 확인한 뒤 구독합니다. 돌아오면 저장된 구독과 기기 권한을 확인하고, 끄면 공지 구독만 해제합니다. 구독하지 않아도 온보딩을 마칠 수 있습니다. 데모에서는 공지사항 카드를 숨깁니다. 전체 메뉴 첫 진입에는 도서관 출입증을 안내하며 이미 설정된 경우 생략합니다. `setup_prompt_seen_*` 일반 설정은 설치별 표시 이력이며 실제 노출 시 기록합니다. 하단 안내는 배경 터치를 막지 않는 작은 오버레이이며 X로 닫을 수 있습니다. 앱 잠금과 알림의 상태 조회는 다른 단계를 자동 진행시키지 않습니다. 기존 `login_funnel_status`·브리지 메서드·권한 CTA 및 인증 저장 경계는 유지합니다.
 
 Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목록을 유지하지 않는다. HTTPS klas.kw.ac.kr의 새 GET·JSON POST 경로와 query를 웹 배포만으로 추가한다. 사용자정보·비표준 포트·fragment·역슬래시·제어문자·dot segment·인코딩된 path와 redirect를 차단한다. 모든 POST는 경로에 관계없이 중복 억제와 네트워크/timeout 결과 불명 정책을 적용한다. query의 percent encoding은 허용한다.
 

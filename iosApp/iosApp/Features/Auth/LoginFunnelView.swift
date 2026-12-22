@@ -43,6 +43,9 @@ struct LoginFunnelView: View {
     @State private var deadlineNotificationsEnabled = false
     @State private var appLockBusy = false
     @State private var notificationBusy = false
+    @ObservedObject private var notices = NoticeMessaging.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showNoticeSettings = false
     @State private var notificationError = ""
     @State private var errorOffset: CGFloat = 0
     @State private var appLockReady = false
@@ -185,11 +188,7 @@ struct LoginFunnelView: View {
                 appLockReady = true
             }
             if state.step == .notifications || state.step == .agreements {
-                IosReminderRuntime.shared.readConsentState { consent in
-                    guard state.step == .notifications || state.step == .agreements else { return }
-                    deadlineNotificationsEnabled = consent?.enabled == true
-                    notificationReady = consent != nil
-                }
+                refreshNotificationSettings()
             }
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled else { return }
@@ -198,6 +197,12 @@ struct LoginFunnelView: View {
             case .password: focusedField = state.error == nil ? .password : nil
             default: focusedField = nil
             }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active && state.step == .agreements { refreshNotificationSettings() }
+        }
+        .sheet(isPresented: $showNoticeSettings, onDismiss: refreshNotificationSettings) {
+            NoticeSettingsView(enableOnEntry: true)
         }
         .sheet(item: $notificationAttempt, onDismiss: notificationSheetClosed) { attempt in
             DeadlineNotificationSettingsView(attempt: attempt.id, initiallyCompleted: attempt.completed) {
@@ -399,24 +404,38 @@ struct LoginFunnelView: View {
                 }
             }.disabled(notificationBusy || !notificationReady)
             if !notificationError.isEmpty { Text(notificationError).foregroundStyle(.red) }
+            if !DemoSession.shared.active {
+                setupToggle("공지사항 알림", detail: NoticeCopy.shared.onboarding, icon: "megaphone",
+                            enabled: notices.controller.prefs.enabled && notices.permissionGranted) { enabled in
+                    if enabled { showNoticeSettings = true }
+                    else { notices.enable(false) }
+                }
+                .disabled(notificationBusy || appLockBusy || notices.awaitingEnable)
+                .accessibilityIdentifier("onboarding_notice_settings")
+                .onAppear { notices.markPromptSeen() }
+            }
             if let error = state.error { Text(error).font(.footnote).foregroundStyle(.red) }
         }
     }
 
     private func setupToggle(_ title: String, detail: String, icon: String, enabled: Bool, change: @escaping (Bool) -> Void) -> some View {
         Toggle(isOn: Binding(get: { enabled }, set: change)) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 40, height: 40)
-                    .background(KlasTheme.outline.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.subheadline.bold())
-                    Text(detail).font(.caption).foregroundStyle(KlasTheme.onSurfaceVariant)
-                }
-            }
+            setupLabel(title, detail: detail, icon: icon)
         }
         .tint(Color(hex: 0xA22B3D))
         .padding(14)
         .background(Color(light: 0xF6EFF1, dark: 0x23252B), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func setupLabel(_ title: String, detail: String, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).frame(width: 40, height: 40)
+                .background(KlasTheme.outline.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.bold())
+                Text(detail).font(.caption).foregroundStyle(KlasTheme.onSurfaceVariant)
+            }
+        }
     }
 
     private var appLockContent: some View {
@@ -515,7 +534,17 @@ struct LoginFunnelView: View {
         }
     }
 
+    private func refreshNotificationSettings() {
+        if !DemoSession.shared.active { notices.refreshPermission() }
+        IosReminderRuntime.shared.readConsentState { consent in
+            guard state.step == .notifications || state.step == .agreements else { return }
+            deadlineNotificationsEnabled = consent?.enabled == true
+            notificationReady = consent != nil
+        }
+    }
+
     private func notificationSheetClosed() {
+        if !DemoSession.shared.active { notices.refreshPermission() }
         IosReminderRuntime.shared.readConsentState { consent in
             guard state.step == .notifications || state.step == .agreements else { return }
             deadlineNotificationsEnabled = consent?.enabled == true

@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import com.icecream.kwklasplus.core.demo.DemoSession
+import com.icecream.kwklasplus.core.notification.NoticeCopy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +113,7 @@ internal data class LoginFunnelUiState(
     val settingsRefreshFailed: Boolean = false,
     val settingsBusy: Boolean = false,
     val deadlineNotificationsEnabled: Boolean = false,
+    val noticeNotificationsEnabled: Boolean = false,
 )
 
 @OptIn(ExperimentalAnimationApi::class)
@@ -134,6 +137,7 @@ internal fun LoginFunnelScreen(
     onConfigureAppLock: () -> Unit = {},
     onDisableNotifications: () -> Unit = {},
     onRetrySettings: () -> Unit = {},
+    onNoticeChange: (Boolean) -> Unit = {},
 ) {
     val step = state.step
     val focusManager = LocalFocusManager.current
@@ -405,6 +409,14 @@ internal fun LoginFunnelScreen(
                             SetupSwitchCard("곧 마감되는 할 일 알림", "마감이 얼마 남지 않은 할 일을 확인해 알림으로 알려드려요.", funnelCardColor, state.deadlineNotificationsEnabled, state.settingsReady && !state.settingsBusy) {
                                 if (it) onConfigureNotifications() else onDisableNotifications()
                             }
+                            if (!DemoSession.active) {
+                                Spacer(Modifier.height(12.dp))
+                                SetupSwitchCard(
+                                    "공지사항 알림", NoticeCopy.onboarding, funnelCardColor,
+                                    state.noticeNotificationsEnabled, !state.settingsBusy,
+                                    toggleTag = "onboarding_notice_toggle", onChange = onNoticeChange,
+                                )
+                            }
                             if (state.settingsRefreshFailed) {
                                 Text("추천 설정을 확인하지 못했어요.", color = MaterialTheme.colorScheme.error)
                                 TextButton(onClick = onRetrySettings) { Text("다시 시도") }
@@ -622,8 +634,29 @@ private fun SetupSwitchCard(
     toggleTag: String? = null,
     onChange: (Boolean) -> Unit,
 ) {
+    SetupCard(title, detail, cardColor) {
+        androidx.compose.material3.Switch(
+            checked = enabled,
+            modifier = if (toggleTag == null) Modifier else Modifier.testTag(toggleTag),
+            enabled = interactive,
+            onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedTrackColor = Color(0xFFA22B3D),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SetupCard(
+    title: String,
+    detail: String,
+    cardColor: Color,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit,
+) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(cardColor, KlasControlShape)
             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), KlasControlShape)
@@ -635,15 +668,7 @@ private fun SetupSwitchCard(
             Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        androidx.compose.material3.Switch(
-            checked = enabled,
-            modifier = if (toggleTag == null) Modifier else Modifier.testTag(toggleTag),
-            enabled = interactive,
-            onCheckedChange = onChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedTrackColor = Color(0xFFA22B3D),
-            ),
-        )
+        trailing()
     }
 }
 

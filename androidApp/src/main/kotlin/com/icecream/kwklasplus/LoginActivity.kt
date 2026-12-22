@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import com.icecream.kwklasplus.notification.DeadlineNotificationSettingsActivity
+import com.icecream.kwklasplus.notification.NoticeSettingsActivity
+import com.icecream.kwklasplus.notification.noticePermissionGranted
 import com.icecream.kwklasplus.core.notification.ReminderSettingsUi
 import androidx.activity.compose.setContent
 import androidx.activity.OnBackPressedCallback
@@ -42,6 +44,8 @@ class LoginActivity : AppCompatActivity() {
     private var canReturnToOnboarding = false
     private var funnelError by mutableStateOf<String?>(null)
     private var appLockEnabled by mutableStateOf(false)
+    private val notices get() = (application as MainApplication).notices
+    private var noticeNotificationsEnabled by mutableStateOf(false)
     private var deadlineNotificationsEnabled by mutableStateOf(false)
     private var lockSetupBusy by mutableStateOf(false)
     private var notificationBusy by mutableStateOf(false)
@@ -86,6 +90,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun refreshRecommendationSettings() {
+        noticeNotificationsEnabled = notices.controller.prefs.enabled && noticePermissionGranted()
         settingsRefreshJob?.cancel()
         settingsReady = false
         settingsRefreshFailed = false
@@ -200,6 +205,9 @@ class LoginActivity : AppCompatActivity() {
 
         setContent {
             KlasPlusTheme {
+                if (!onboardingVisible && funnelStep == LoginFunnelStep.Agreements && !com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) { notices.markPromptSeen() }
+                }
                 androidx.compose.animation.Crossfade(targetState = onboardingVisible, label = "온보딩 전환") { showIntro ->
                 if (showIntro) {
                     com.icecream.kwklasplus.feature.auth.OnboardingContent(
@@ -220,6 +228,7 @@ class LoginActivity : AppCompatActivity() {
                         settingsRefreshFailed = settingsRefreshFailed,
                         settingsBusy = lockSetupBusy || notificationBusy,
                         deadlineNotificationsEnabled = deadlineNotificationsEnabled,
+                        noticeNotificationsEnabled = noticeNotificationsEnabled,
                     ),
                     onStudentIdChange = ::updateStudentId,
                     onPasswordChange = { value ->
@@ -233,6 +242,15 @@ class LoginActivity : AppCompatActivity() {
                     onContinue = ::continueFunnel,
                     onConfigureNotifications = ::configureNotifications,
                     onDisableNotifications = ::disableNotifications,
+                    onNoticeChange = { enabled ->
+                        if (enabled) {
+                            startActivity(Intent(this, NoticeSettingsActivity::class.java)
+                                .putExtra(NoticeSettingsActivity.ENABLE_ON_ENTRY, true))
+                        } else {
+                            notices.controller.enable(false)
+                            noticeNotificationsEnabled = false
+                        }
+                    },
                     onRetrySettings = ::refreshRecommendationSettings,
                     onConfigureAppLock = ::configureAppLock,
                     onBack = ::backFunnel,
