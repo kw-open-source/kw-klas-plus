@@ -30,6 +30,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
 
+// 기존 마감 알림 화면의 Activity 전용 요청 이력을 두 기능에서 공유한다.
+private fun android.app.Activity.notificationHistory() = getSharedPreferences(
+    android.content.ComponentName(this, DeadlineNotificationSettingsActivity::class.java).shortClassName.removePrefix("."),
+    android.content.Context.MODE_PRIVATE,
+)
+
+internal fun android.app.Activity.canRequestNotifications(): Boolean =
+    Build.VERSION.SDK_INT >= 33 &&
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+        (!notificationHistory().getBoolean("permission_requested", false) ||
+            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+
+internal fun android.app.Activity.markNotificationRequest() {
+    notificationHistory().edit().putBoolean("permission_requested", true).apply()
+}
+
 class DeadlineNotificationSettingsActivity: AppCompatActivity() {
     private var checking by mutableStateOf(true)
     private var busy by mutableStateOf(false)
@@ -93,7 +109,7 @@ class DeadlineNotificationSettingsActivity: AppCompatActivity() {
             try {
                 val permission=appDependencies.reminders.engine.settings().permission
                 if(!completed && permission in listOf("authorized","provisional")) { complete();return@launch }
-                else if(!completed && permission=="denied" && (Build.VERSION.SDK_INT<33 || getPreferences(MODE_PRIVATE).getBoolean("permission_requested",false)))denied=true
+                else if(!completed && permission=="denied" && !canRequestNotifications())denied=true
             } catch(cause: Exception) {
                 if(cause is CancellationException)throw cause
                 error="알림 설정을 확인하지 못했어요. 다시 시도해 주세요."
@@ -106,8 +122,8 @@ class DeadlineNotificationSettingsActivity: AppCompatActivity() {
         try {
             val permission=appDependencies.reminders.engine.settings().permission
             if(permission in listOf("authorized","provisional"))complete()
-            else if(Build.VERSION.SDK_INT>=33 && (!getPreferences(MODE_PRIVATE).getBoolean("permission_requested",false) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
-                getPreferences(MODE_PRIVATE).edit().putBoolean("permission_requested",true).apply()
+            else if(canRequestNotifications()) {
+                markNotificationRequest()
                 permissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else { denied=true;busy=false }
         } catch(cause: Exception) { if(cause is CancellationException)throw cause;error="권한 상태를 확인하지 못했어요. 다시 시도해 주세요.";busy=false }

@@ -314,13 +314,19 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let info = notification.request.content.userInfo
-        if info["kind"] as? String == "demo", DemoSession.shared.active,
+        if NoticeMessaging.link(info) != nil && NoticeMessaging.shared.controller.prefs.enabled {
+            completionHandler([.banner, .sound, .list])
+        } else if info["kind"] as? String == "demo", DemoSession.shared.active,
            (info["generation"] as? NSNumber)?.int64Value == DemoSession.shared.generation {
             completionHandler([.banner, .sound, .list])
         } else { completionHandler([]) }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let url = NoticeMessaging.link(response.notification.request.content.userInfo) {
+            DispatchQueue.main.async { NoticeMessaging.shared.destination = url }
+        }
         completionHandler()
     }
 
@@ -340,8 +346,15 @@ final class KlasDeadlineDebug: NSObject {
 
 final class ReminderAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        NoticeMessaging.shared.install()
         AcademicReminderHost.shared.registerLaunchHandlers()
         return true
+    }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        NoticeMessaging.shared.registered(token)
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NoticeMessaging.shared.registrationFailed()
     }
     func applicationDidBecomeActive(_ application: UIApplication) { AcademicReminderHost.shared.foreground() }
     func applicationDidEnterBackground(_ application: UIApplication) { AcademicReminderHost.shared.scheduleRefresh() }

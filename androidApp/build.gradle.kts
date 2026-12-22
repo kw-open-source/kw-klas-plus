@@ -1,6 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
+    id("com.google.gms.google-services") version "4.4.4" apply false
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
     id("io.sentry.android.gradle") version "6.24.0"
@@ -11,7 +12,10 @@ kotlin {
         jvmTarget = JvmTarget.JVM_21
     }
 }
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 dependencies {
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation(libs.androidx.compose.foundation.layout)
     implementation(libs.androidx.foundation)
     implementation(projects.shared)

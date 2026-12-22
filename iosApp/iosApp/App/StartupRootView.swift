@@ -64,6 +64,10 @@ struct StartupRootView: View {
                 splashVisible = visible
             }
         }
+        .modifier(NoticeNavigation(unlocked: isSessionAuthenticated && !shouldHideHome && appLock.mode == nil && scenePhase == .active))
+        .task(id: isSessionAuthenticated && scenePhase == .active) {
+            if isSessionAuthenticated && scenePhase == .active { NoticeMessaging.shared.foreground() }
+        }
         .environmentObject(appLock)
         .environmentObject(libraryQr)
         .libraryQrHost(libraryQr, colorScheme: lockColorScheme)

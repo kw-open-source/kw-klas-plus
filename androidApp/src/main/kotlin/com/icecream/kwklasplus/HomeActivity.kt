@@ -174,6 +174,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResumeFragments() {
         super.onResumeFragments()
+        (application as MainApplication).notices.foreground(this)
         showLibrarySettingsIfRequested()
         if (!isInitialPageLoading) openWidgetIfRequested()
     }

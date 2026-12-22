@@ -6,10 +6,12 @@ import com.icecream.kwklasplus.manager.AppLifecycleObserver
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
 
 class MainApplication : Application() {
+    val notices by lazy { com.icecream.kwklasplus.notification.NoticeMessaging(this) }
     val dependencies by lazy { AndroidAppDependencies(this) }
 
     override fun onCreate() {
         super.onCreate()
+        notices.install()
         val demo = getSharedPreferences("klasplus_demo", MODE_PRIVATE)
         if (demo.getBoolean("demo_session_active", false)) {
             com.icecream.kwklasplus.core.demo.DemoSession.restore()

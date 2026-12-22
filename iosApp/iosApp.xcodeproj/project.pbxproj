@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5E1700010000000000000001 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 5E1700010000000000000002 /* Sentry */; };
+		FC1700010000000000000001 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = FC1700010000000000000002 /* FirebaseMessaging */; };
 		WDG10008A5ED6EA33B3393BB /* LibraryQRWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = WDG10002A5ED6EA33B3393BB /* LibraryQRWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -114,6 +115,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5E1700010000000000000001 /* Sentry in Frameworks */,
+				FC1700010000000000000001 /* FirebaseMessaging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -189,6 +191,7 @@
 			name = iosApp;
 			packageProductDependencies = (
 				5E1700010000000000000002 /* Sentry */,
+				FC1700010000000000000002 /* FirebaseMessaging */,
 			);
 			productName = iosApp;
 			productReference = F6F71C8CC4FEF251D6AD8B93 /* KLAS+.app */;
@@ -300,6 +303,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				5E1700010000000000000003 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
+				FC1700010000000000000003 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = BD53EF4F6008D2C1AA37C0C0 /* Products */;
@@ -869,6 +873,14 @@
 				version = 9.30.1;
 			};
 		};
+		FC1700010000000000000003 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+			requirement = {
+				kind = exactVersion;
+				version = 12.4.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -876,6 +888,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5E1700010000000000000003 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
 			productName = Sentry;
+		};
+		FC1700010000000000000002 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FC1700010000000000000003 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
