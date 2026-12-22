@@ -4,6 +4,7 @@ import UIKit
 
 struct StartupRootView: View {
     @Binding var splashVisible: Bool
+    @Binding var pendingURL: URL?
     @State private var supportSummary: String?
     @StateObject private var controller: AuthSessionController
     @StateObject private var appLock: AppLockController
@@ -12,8 +13,9 @@ struct StartupRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    init(splashVisible: Binding<Bool>) {
+    init(splashVisible: Binding<Bool>, pendingURL: Binding<URL?>) {
         _splashVisible = splashVisible
+        _pendingURL = pendingURL
         let auth = AuthSessionController()
         let lock = AppLockController(store: auth.authRuntime.dependencies.appLockStore)
         _controller = StateObject(wrappedValue: auth)
@@ -94,6 +96,7 @@ struct StartupRootView: View {
                 .preferredColorScheme(lockColorScheme)
         }
         .task {
+            openPendingURL()
             await Task.yield()
             guard !Task.isCancelled else { return }
             controller.setAppActive(scenePhase == .active)
@@ -118,16 +121,26 @@ struct StartupRootView: View {
             } else {
                 appLock.dismissUnlockCover()
             }
+            if !isRestoringSession { libraryQr.consumePendingWidgetSettings() }
         }
-        .onOpenURL { url in
-            if academicWidgets.handleOpenURL(
-                url,
-                isAuthenticated: isSessionAuthenticated,
-                appLock: appLock
-            ) {
-                return
-            }
-            _ = libraryQr.handleOpenURL(url)
+        .onChange(of: pendingURL) { _ in
+            openPendingURL()
+        }
+    }
+
+    private func openPendingURL() {
+        guard let url = pendingURL else { return }
+        pendingURL = nil
+        if academicWidgets.handleOpenURL(url, isAuthenticated: isSessionAuthenticated, appLock: appLock) {
+            return
+        }
+        _ = libraryQr.handleOpenURL(url, isRestoringSession: isRestoringSession)
+    }
+
+    private var isRestoringSession: Bool {
+        switch controller.phase {
+        case .checkingNetwork, .bootstrapping, .authenticating: true
+        case .authenticated, .needsCredentials, .setup, .blocked: false
         }
     }
 
@@ -207,7 +220,7 @@ struct StartupRootView: View {
 
     private var blockedAlertPresented: Binding<Bool> {
         Binding(
-            get: { supportSummary == nil && (isBlocked || controller.loginFailureNotice != nil) },
+            get: { !libraryQr.isQrBypassActive && supportSummary == nil && (isBlocked || controller.loginFailureNotice != nil) },
             set: { _ in }
         )
     }
