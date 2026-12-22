@@ -36,6 +36,8 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import java.util.concurrent.atomic.AtomicBoolean
 import android.widget.Button
@@ -237,6 +239,8 @@ class HomeActivity : AppCompatActivity() {
     private var isInitialPageLoading by mutableStateOf(true)
     private val initialHomeEntry = HomeEntryReadiness()
     private var initialHomeTimeout: kotlinx.coroutines.Job? = null
+    private var initialHomeGeneration = 0L
+    private var initialHomeFailureMessage: String? = null
     private var webContentAttached by mutableStateOf(false)
     private var backPressedTime: Long = 0L
     private var originalBrightness: Float = -1f
@@ -732,7 +736,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun setupDefaultWebViewClient() {
-        webView.webViewClient = object : com.icecream.kwklasplus.platform.web.DemoWebViewClient() {
+        webView.webViewClient = object : HomeWebViewClient() {
             override fun onPageStarted(
                 view: WebView?,
                 url: String?,
@@ -745,6 +749,7 @@ class HomeActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (!url.isTrustedAppWebUrl() || initialHomeEntry.failed) return
                 webSurface?.onPageFinished(url)
                 if (currentTab == "feed") {
                     sendDeadlineAndTimetableToWebView()
@@ -770,7 +775,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun setupTimetableWebViewClient() {
-        webView.webViewClient = object : com.icecream.kwklasplus.platform.web.DemoWebViewClient() {
+        webView.webViewClient = object : HomeWebViewClient() {
             override fun onPageStarted(
                 view: WebView?,
                 url: String?,
@@ -782,6 +787,7 @@ class HomeActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (!url.isTrustedAppWebUrl() || initialHomeEntry.failed) return
                 webSurface?.onPageFinished(url)
                 if (timetableForWebview.isNotEmpty()) {
                     webView.executeWebScript(
@@ -801,7 +807,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun setupCalendarWebViewClient() {
-        webView.webViewClient = object : com.icecream.kwklasplus.platform.web.DemoWebViewClient() {
+        webView.webViewClient = object : HomeWebViewClient() {
             override fun onPageStarted(
                 view: WebView?,
                 url: String?,
@@ -814,6 +820,7 @@ class HomeActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                if (!url.isTrustedAppWebUrl() || initialHomeEntry.failed) return
                 webSurface?.onPageFinished(url)
                 finishWebPageLoad()
             }
@@ -868,6 +875,18 @@ class HomeActivity : AppCompatActivity() {
         requestWebViewportSync()
     }
 
+    private open inner class HomeWebViewClient : com.icecream.kwklasplus.platform.web.DemoWebViewClient() {
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            super.onReceivedError(view, request, error)
+            if (!request.isForMainFrame || !request.url.toString().isTrustedAppWebUrl()) return
+            webSurface?.onPageFailed(request.url.toString(), com.icecream.kwklasplus.core.web.WebFailureCategory.NETWORK)
+            if (isInitialPageLoading) {
+                initialHomeFailureMessage = "죄송해요, 화면을 로딩하는 중 오류가 발생했어요. (${error.errorCode}) ${error.description}"
+                showInitialHomeFailure(initialHomeGeneration)
+            }
+        }
+    }
+
     internal fun onHomeBridgeContentReady() {
         if (!isInitialPageLoading) return
         initialHomeEntry.bridgeReady()
@@ -877,12 +896,20 @@ class HomeActivity : AppCompatActivity() {
     private fun beginInitialHomeNavigation() {
         if (initialHomeEntry.failed) return
         val generation = initialHomeEntry.beginNavigation()
+        initialHomeGeneration = generation
+        initialHomeFailureMessage = null
         initialHomeTimeout?.cancel()
         initialHomeTimeout = lifecycleScope.launch {
             kotlinx.coroutines.delay(20_000)
+            showInitialHomeFailure(generation)
+        }
+    }
+
+    private fun showInitialHomeFailure(generation: Long) {
             if (initialHomeEntry.fail(generation) && !isFinishing && !isDestroyed) {
+                initialHomeTimeout?.cancel()
                 MaterialAlertDialogBuilder(this@HomeActivity)
-                    .setMessage("홈 화면을 준비하지 못했어요. 다시 시도해 주세요.")
+                    .setMessage(initialHomeFailureMessage ?: "홈 화면이 20초 안에 준비되지 않았어요. 네트워크 상태를 확인해 주세요.")
                     .setPositiveButton("다시 시도") { _, _ ->
                         initialHomeEntry.beginNavigation()
                         reloadCurrentTab()
@@ -891,7 +918,6 @@ class HomeActivity : AppCompatActivity() {
                     .setCancelable(false)
                     .show()
             }
-        }
     }
 
     private fun requestWebViewportSync() {

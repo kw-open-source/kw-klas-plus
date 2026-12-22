@@ -57,9 +57,6 @@ struct HomeView: View {
             }
         }
         .webJavaScriptAlert(holder)
-        .onReceive(holder.$navigationState) { state in
-            coordinator.handleHomeNavigation(state)
-        }
         .onAppear {
             updateScrollBounce(for: coordinator.currentTab)
         }

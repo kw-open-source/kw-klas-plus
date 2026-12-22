@@ -281,6 +281,7 @@ final class HomeCoordinator: ObservableObject {
             }
         case .failed:
             entryRenderTimeout?.cancel()
+            entryRenderTimedOut = false
             refreshPhase = .idle
             isPageLoading = false
         case .loading:
@@ -305,6 +306,7 @@ final class HomeCoordinator: ObservableObject {
 
     func homeBridgeDidLoad() {
         guard let holder = homeHolder else { return }
+        if case .failed = holder.navigationState.loadPhase { return }
         if !hasPresentedHome {
             observeEntryNavigation(holder)
             entryBridgeGeneration = holder.navigationGeneration
@@ -992,6 +994,10 @@ final class HomeCoordinator: ObservableObject {
             surface: .home,
             handler: IosHomeLegacyBridgeCommandHandler(host: adapter)
         )
+        holder.onNavigationStateChange = { [weak self, weak holder] state in
+            guard let self, let holder, self.homeHolder === holder else { return }
+            self.handleHomeNavigation(state)
+        }
         homeHolder = holder
     }
 
