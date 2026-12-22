@@ -35,7 +35,8 @@ class YearHakgiBottomSheetDialog(
             KlasPlusTheme {
                 SelectionBottomSheetContent(
                     title = if (isUpdate) "새로운 학기를 찾았어요!" else "학기 선택",
-                    description = "앱 실행 시 기본적으로 보여질 학기를 선택해주세요.",
+                    description = if (isUpdate) "앱을 열 때 표시할 학기를 선택해 주세요."
+                    else "선택한 학기가 시간표와 피드에 함께 적용돼요.",
                     options = yearHakgiList.map { value ->
                         SelectionOption(value.toDisplayLabel()) {
                             listener?.onYearHakgiSelected(value)
