@@ -42,7 +42,6 @@ final class LibraryQrController: ObservableObject {
     private let service: IosLibraryService
     private let appLock: AppLockController
     private let isSessionAuthenticated: () -> Bool
-    private let colorScheme: () -> ColorScheme?
     private let widgetInstalled: (@escaping (Bool) -> Void) -> Void
     private let fetchQrData: (@escaping (LibraryQrResult) -> Void) -> Void
     private(set) var originalBrightness: CGFloat?
@@ -59,14 +58,12 @@ final class LibraryQrController: ObservableObject {
         service: IosLibraryService,
         appLock: AppLockController,
         isSessionAuthenticated: @escaping () -> Bool = { true },
-        colorScheme: @escaping () -> ColorScheme? = { nil },
         widgetInstalled: ((@escaping (Bool) -> Void) -> Void)? = nil,
         fetchQrData: ((@escaping (LibraryQrResult) -> Void) -> Void)? = nil
     ) {
         self.service = service
         self.appLock = appLock
         self.isSessionAuthenticated = isSessionAuthenticated
-        self.colorScheme = colorScheme
         self.fetchQrData = fetchQrData ?? { [service] completion in
             service.getLibraryQrData(onResult: completion)
         }
@@ -299,11 +296,9 @@ final class LibraryQrController: ObservableObject {
             retryOrShowError()
             return
         }
-        let dark = (colorScheme() == .dark)
-            || UITraitCollection.current.userInterfaceStyle == .dark
         qrState.name = userName
         qrState.details = "광운대학교 \(userCode.trimmingCharacters(in: .whitespacesAndNewlines))\n\(department) \(patternName)"
-        qrState.image = LibraryQrImageRenderer.image(from: qrValue, darkMode: dark)
+        qrState.image = LibraryQrImageRenderer.image(from: qrValue)
         qrState.loading = false
         qrState.isError = false
         if qrState.image == nil {
