@@ -2,7 +2,7 @@ package com.icecream.kwklasplus.modal
 
 import android.content.DialogInterface
 import android.content.Intent
-import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.os.CountDownTimer
@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidmads.library.qrgenearator.QRGContents
 import androidmads.library.qrgenearator.QRGEncoder
@@ -24,6 +25,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.icecream.kwklasplus.AppPrefs
 import com.icecream.kwklasplus.HomeActivity
 import com.icecream.kwklasplus.LoginActivity
+import com.icecream.kwklasplus.R
 import com.icecream.kwklasplus.appDependencies
 import com.icecream.kwklasplus.appPreferences
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
@@ -59,7 +61,7 @@ class LibraryQRModal : KlasBottomSheetDialogFragment() {
     ): View {
         originalBrightness = activity?.window?.attributes?.screenBrightness
             ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        return ComposeView(requireContext()).apply {
+        return ComposeView(inflater.context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 KlasPlusTheme {
@@ -92,6 +94,9 @@ class LibraryQRModal : KlasBottomSheetDialogFragment() {
         val bottomSheet = (dialog as? BottomSheetDialog)
             ?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             ?: return
+        bottomSheet.backgroundTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(bottomSheet.context, R.color.md_theme_surface),
+        )
         BottomSheetBehavior.from(bottomSheet).apply {
             skipCollapsed = true
             state = BottomSheetBehavior.STATE_EXPANDED
@@ -183,10 +188,8 @@ class LibraryQRModal : KlasBottomSheetDialogFragment() {
         }
 
         isRetry = false
-        val darkMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
         val encoder = QRGEncoder(qrValue, null, QRGContents.Type.TEXT, 220).apply {
-            colorBlack = if (darkMode) Color.WHITE else Color.BLACK
+            colorBlack = Color.BLACK
             colorWhite = Color.TRANSPARENT
         }
         val bitmap = runCatching { encoder.getBitmap(0) }.getOrNull()
