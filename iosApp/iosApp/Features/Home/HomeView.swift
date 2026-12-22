@@ -42,7 +42,7 @@ struct HomeView: View {
         .overlay(alignment: .bottom) {
             if !usesSystemTabContainer && !isTabBarHidden {
                 NativeHomeSystemTabBar(
-                    selectedTab: coordinator.currentTab,
+                    selectedTab: coordinator.currentTab == "calendar" ? "timetable" : coordinator.currentTab,
                     onSelect: coordinator.selectNativeTab
                 )
                 .homeSystemTabBarPlacement()
@@ -99,7 +99,7 @@ struct HomeView: View {
         if #available(iOS 18.0, *) {
             HomeTabContainer(
                 webView: holder.webView,
-                selectedTab: coordinator.currentTab,
+                selectedTab: coordinator.currentTab == "calendar" ? "timetable" : coordinator.currentTab,
                 isTabBarHidden: isTabBarHidden,
                 isWebAccessibilityHidden: isWebAccessibilityHidden,
                 onSelect: coordinator.selectNativeTab,

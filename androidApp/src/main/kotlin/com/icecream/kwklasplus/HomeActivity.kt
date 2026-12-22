@@ -119,6 +119,7 @@ import com.icecream.kwklasplus.core.web.JavaScriptArgument
 import com.icecream.kwklasplus.core.web.KlasWebAutomationScripts
 import com.icecream.kwklasplus.core.web.LegacyWebCallback
 import com.icecream.kwklasplus.core.web.LegacyWebScripts
+import com.icecream.kwklasplus.core.web.ProductWebUrls
 import com.icecream.kwklasplus.core.web.NativeHomeTabScripts
 import com.icecream.kwklasplus.modal.LibraryQRModal
 import com.icecream.kwklasplus.modal.LibraryQRSettingsBottomSheetDialog
@@ -174,6 +175,18 @@ class HomeActivity : AppCompatActivity() {
     override fun onResumeFragments() {
         super.onResumeFragments()
         showLibrarySettingsIfRequested()
+        if (!isInitialPageLoading) openWidgetIfRequested()
+    }
+
+    private fun openWidgetIfRequested(): Boolean {
+        val destination = com.icecream.kwklasplus.core.academic.WidgetDestination.fromUri(intent.dataString) ?: return false
+        if (!::webView.isInitialized || isFinishing) return false
+        if (com.icecream.kwklasplus.manager.AppLockManager.isAppLockEnabled(this) &&
+            !com.icecream.kwklasplus.manager.AppLockManager.isUnlocked
+        ) return false
+        intent.data = null
+        switchToTab("timetable", forceReload = true, widgetMode = destination.tab)
+        return true
     }
 
     private fun showLibrarySettingsIfRequested() {
@@ -586,7 +599,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    fun switchToTab(tab: String, forceReload: Boolean = false) {
+    fun switchToTab(tab: String, forceReload: Boolean = false, widgetMode: String? = null) {
         if (!shouldLoadHomeTab(tab, currentTab, getCurrentTab(), forceReload)) {
             currentTab = tab
             if (tab == "menu") offerSetup(SetupSuggestion.Library)
@@ -598,13 +611,7 @@ class HomeActivity : AppCompatActivity() {
         isSearchOverlayOpen = false
         currentTab = tab
         if (tab == "menu") offerSetup(SetupSuggestion.Library)
-        val url = when (tab) {
-            "feed" -> "${AppUrls.KLAS_PLUS_BASE}/feed?yearHakgi=${yearHakgi}"
-            "timetable" -> "${AppUrls.KLAS_PLUS_BASE}/timetableTab?yearHakgi=${yearHakgi}"
-            "calendar" -> "${AppUrls.KLAS_PLUS_BASE}/calendar?yearHakgi=${yearHakgi}"
-            "menu" -> "${AppUrls.KLAS_PLUS_BASE}/profile"
-            else -> "${AppUrls.KLAS_PLUS_BASE}/feed?yearHakgi=${yearHakgi}"
-        }
+        val url = widgetMode?.let { ProductWebUrls.scheduleEntry(it, yearHakgi) } ?: ProductWebUrls.homeTab(tab, yearHakgi)
 
         when (tab) {
             "timetable" -> setupTimetableWebViewClient()
@@ -621,14 +628,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun selectNativeTab(tab: String) {
-        if (tab == currentTab) return
-        val url = when (tab) {
-            "feed" -> "${AppUrls.KLAS_PLUS_BASE}/feed?yearHakgi=$yearHakgi"
-            "timetable" -> "${AppUrls.KLAS_PLUS_BASE}/timetableTab?yearHakgi=$yearHakgi"
-            "calendar" -> "${AppUrls.KLAS_PLUS_BASE}/calendar?yearHakgi=$yearHakgi"
-            "menu" -> "${AppUrls.KLAS_PLUS_BASE}/profile"
-            else -> return
-        }
+        if (tab == currentTab && tab != "timetable") return
+        if (tab !in setOf("feed", "timetable", "calendar", "menu")) return
+        val url = ProductWebUrls.homeTab(tab, yearHakgi)
         if (tab != "calendar") calendarBottomSheetImeCoordinator?.setActive(false)
         currentTab = tab
         if (tab == "menu") offerSetup(SetupSuggestion.Library)
@@ -637,7 +639,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     internal fun setCalendarBottomSheetImeHandling(active: Boolean) {
-        calendarBottomSheetImeCoordinator?.setActive(active && currentTab == "calendar")
+        calendarBottomSheetImeCoordinator?.setActive(active && (currentTab == "calendar" || currentTab == "timetable"))
     }
 
     fun getCurrentTab(): String {
@@ -1094,7 +1096,7 @@ class HomeActivity : AppCompatActivity() {
                     runOnUiThread {
                         initWebView()
                         webView.postDelayed({
-                            switchToTab(com.icecream.kwklasplus.core.academic.WidgetDestination.fromUri(intent.dataString)?.tab ?: "feed")
+                            if (!openWidgetIfRequested()) switchToTab("feed")
                             loadingDialog.dismiss()
                         }, 100)
                     }

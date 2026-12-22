@@ -7,6 +7,16 @@ import kotlin.test.assertEquals
 
 class ProductWebUrlsTest {
     @Test
+    fun widgetTargetsOverrideSavedScheduleMode() {
+        for (mode in listOf("calendar", "timetable")) {
+            assertEquals(
+                "${KlasUrls.KLAS_PLUS_BASE}/timetableTab?yearHakgi=2026,1&mode=$mode",
+                ProductWebUrls.scheduleEntry(mode, "2026,1"),
+            )
+        }
+    }
+
+    @Test
     fun homeTabUrlsMatchAndroidHomeActivity() {
         assertEquals(
             "${KlasUrls.KLAS_PLUS_BASE}/feed?yearHakgi=2026,1",

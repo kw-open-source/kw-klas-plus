@@ -11,6 +11,11 @@ object ProductWebUrls {
         else -> "${KlasUrls.KLAS_PLUS_BASE}/feed?yearHakgi=$yearHakgi"
     }
 
+    fun scheduleEntry(mode: String, yearHakgi: String): String {
+        require(mode == "calendar" || mode == "timetable")
+        return homeTab("timetable", yearHakgi) + "&mode=$mode"
+    }
+
     fun boardList(title: String): String = "${KlasUrls.KLAS_PLUS_BASE}/boardList?title=${title.encodeURLParameter()}"
 
     fun boardView(boardNumber: String, masterNumber: String): String =

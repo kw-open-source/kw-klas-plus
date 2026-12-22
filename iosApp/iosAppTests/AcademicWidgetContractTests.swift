@@ -121,7 +121,7 @@ final class AcademicWidgetContractTests: XCTestCase {
             deadlineJson: "[]",
             promptYearHakgiChange: false
         ))
-        XCTAssertEqual(coordinator.currentTab, "calendar")
+        XCTAssertEqual(coordinator.currentTab, "timetable")
     }
 
     @MainActor

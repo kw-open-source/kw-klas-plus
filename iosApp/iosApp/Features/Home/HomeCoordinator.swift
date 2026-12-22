@@ -203,16 +203,17 @@ final class HomeCoordinator: ObservableObject {
         }
     }
 
-    func switchToTab(_ tab: String) {
-        if currentTab == tab && !currentTab.isEmpty { return }
+    func switchToTab(_ tab: String, widgetMode: String? = nil) {
+        if widgetMode == nil && currentTab == tab && !currentTab.isEmpty { return }
         isSearchOverlayOpen = false
-        if Self.homeTab(fromUrl: homeHolder?.webView.url?.absoluteString ?? "") == tab {
+        if widgetMode == nil && Self.homeTab(fromUrl: homeHolder?.webView.url?.absoluteString ?? "") == tab {
             currentTab = tab
             return
         }
         currentTab = tab
         isPageLoading = true
-        let url = ProductWebUrls.shared.homeTab(tab: tab, yearHakgi: yearHakgi)
+        let url = widgetMode.map { ProductWebUrls.shared.scheduleEntry(mode: $0, yearHakgi: yearHakgi) }
+            ?? ProductWebUrls.shared.homeTab(tab: tab, yearHakgi: yearHakgi)
         homeHolder?.load(url)
         if !yearHakgi.isEmpty {
             homeHolder?.evaluate(IosWebCallbacks.shared.setLocalStorage(key: "currentYearHakgi", value: yearHakgi))
@@ -221,7 +222,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func selectNativeTab(_ tab: String) {
-        guard currentTab != tab,
+        guard currentTab != tab || tab == "timetable",
               ["feed", "timetable", "calendar", "menu"].contains(tab),
               let holder = homeHolder else { return }
         let url = ProductWebUrls.shared.homeTab(tab: tab, yearHakgi: yearHakgi)
@@ -244,8 +245,15 @@ final class HomeCoordinator: ObservableObject {
             pendingWidgetTab = tab
             return
         }
-        currentTab = ""
-        switchToTab(tab)
+        openEntryTab(tab)
+    }
+
+    private func openEntryTab(_ tab: String) {
+        if tab == "calendar" || tab == "timetable" {
+            switchToTab("timetable", widgetMode: tab)
+        } else {
+            switchToTab(tab)
+        }
     }
 
     func onForeground() {
@@ -917,7 +925,7 @@ final class HomeCoordinator: ObservableObject {
             attachHomeHolder()
             let tab = pendingWidgetTab ?? "feed"
             pendingWidgetTab = nil
-            switchToTab(tab)
+            openEntryTab(tab)
             bootstrapPhase = .ready
             if ready.promptYearHakgiChange {
                 presentYearHakgiPicker(isUpdate: true)
@@ -947,7 +955,7 @@ final class HomeCoordinator: ObservableObject {
                 currentTab = ""
                 let tab = pendingWidgetTab ?? "feed"
                 pendingWidgetTab = nil
-                switchToTab(tab)
+                openEntryTab(tab)
             } else {
                 reloadCurrentTab(usingOverlay: refreshPhase == .fetching)
             }
