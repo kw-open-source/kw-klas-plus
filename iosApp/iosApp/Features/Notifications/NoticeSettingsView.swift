@@ -65,7 +65,7 @@ struct NoticeSettingsView: View {
         .onChange(of: controller.categories.isEmpty) { _ in enableIfRequested() }
         .onChange(of: phase) {
             guard $0 == .active else { return }
-            messaging.foreground(settings: true)
+            messaging.refreshPermission()
             if awaitingSettings {
                 awaitingSettings = false
                 if !prefs.enabled { messaging.enable(true) }

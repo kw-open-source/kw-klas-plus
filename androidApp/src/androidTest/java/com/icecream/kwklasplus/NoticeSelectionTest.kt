@@ -1,5 +1,7 @@
 package com.icecream.kwklasplus
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -87,7 +89,7 @@ class NoticeSelectionTest {
         screen(dark = false)
         rule.onNodeWithText("키워드 적용 범위").performScrollTo().performClick()
         val school = rule.onNodeWithText("전체 공지")
-        val department = rule.onNodeWithText("컴퓨터정보공학부")
+        val department = rule.onNode(hasText("컴퓨터정보공학부") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
         val other = rule.onNodeWithText("전자정보공과대학")
         assertTrue(school.getUnclippedBoundsInRoot().top < department.getUnclippedBoundsInRoot().top)
         assertTrue(department.getUnclippedBoundsInRoot().top < other.getUnclippedBoundsInRoot().top)

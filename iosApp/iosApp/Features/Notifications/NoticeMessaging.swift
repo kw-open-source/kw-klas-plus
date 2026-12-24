@@ -49,12 +49,12 @@ final class NoticeMessaging: NSObject, ObservableObject, NoticePlatform, Messagi
     @MainActor func foreground(settings: Bool = false) {
         guard !DemoSession.shared.active, settings || controller.needsSync else { return }
         refreshPermission()
-        Task {
-            if configured && controller.needsSync && !ready {
-                UIApplication.shared.registerForRemoteNotifications()
-            }
-            if !controller.busy { controller.refresh() }
+        if configured && controller.needsSync && !ready {
+            UIApplication.shared.registerForRemoteNotifications()
         }
+        if settings {
+            if !controller.busy { controller.refresh() }
+        } else { controller.resumeSync() }
     }
 
     private var awaitingRegistration = false
