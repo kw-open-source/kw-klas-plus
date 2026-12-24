@@ -65,7 +65,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.DialogFragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.icecream.kwklasplus.widget.WidgetNavigation
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
 import com.icecream.kwklasplus.ui.navigation.shouldLoadHomeTab
 import com.icecream.kwklasplus.core.platform.SecureKey
@@ -155,6 +157,11 @@ class HomeActivity : AppCompatActivity() {
         startActivity(Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
         return true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        WidgetNavigation.savePending(intent, outState)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -334,6 +341,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WidgetNavigation.restorePending(intent, savedInstanceState)
         if (redirectToLoginIfSetupIncomplete()) return
 
         if (com.icecream.kwklasplus.manager.AppLockManager.isAppLockEnabled(this) && !com.icecream.kwklasplus.manager.AppLockManager.isUnlocked) {
@@ -480,7 +488,7 @@ class HomeActivity : AppCompatActivity() {
             else -> {
                 showLoginErrorToast()
                 finish()
-                startActivity(com.icecream.kwklasplus.widget.WidgetNavigation.forward(intent, Intent(this@HomeActivity, MainActivity::class.java)))
+                startActivity(WidgetNavigation.forward(intent, Intent(this@HomeActivity, MainActivity::class.java)))
                 null
             }
         }
@@ -911,17 +919,14 @@ class HomeActivity : AppCompatActivity() {
         initialHomeGeneration = generation
         initialHomeFailureMessage = null
         initialHomeTimeout?.cancel()
-        initialHomeTimeout = lifecycleScope.launch {
-            kotlinx.coroutines.delay(20_000)
-            showInitialHomeFailure(generation)
-        }
+        initialHomeTimeout = lifecycle.startHomeTimeout { showInitialHomeFailure(generation) }
     }
 
     private fun showInitialHomeFailure(generation: Long) {
             if (initialHomeEntry.fail(generation) && !isFinishing && !isDestroyed) {
                 initialHomeTimeout?.cancel()
                 MaterialAlertDialogBuilder(this@HomeActivity)
-                    .setMessage(initialHomeFailureMessage ?: "홈 화면이 20초 안에 준비되지 않았어요. 네트워크 상태를 확인해 주세요.")
+                    .setMessage(initialHomeFailureMessage ?: "홈 화면을 불러오는 데 평소보다 시간이 오래 걸려요. 잠시 후 다시 시도해 주세요.")
                     .setPositiveButton("다시 시도") { _, _ ->
                         initialHomeEntry.beginNavigation()
                         reloadCurrentTab()
@@ -987,6 +992,7 @@ class HomeActivity : AppCompatActivity() {
                         initialHomeTimeout?.cancel()
                         isInitialPageLoading = false
                         hideLoading()
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) openWidgetIfRequested()
                     }
                 })
             }
