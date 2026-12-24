@@ -1145,7 +1145,17 @@ final class IosVideoHostTests: XCTestCase {
         coordinator.handleBootstrap(Self.readyHomeResult())
         let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
         let navigation = VideoTestNavigation()
-        let window = makeVideoWindow(size: portraitSize, navigation: navigation, coordinator: coordinator)
+        // 시뮬레이터가 실제 기기와 같은 크기의 UIWindow를 세로로 되돌릴 수 있어 자식 뷰를 회전한다.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        let player = UIHostingController(rootView: VideoTestRoot(navigation: navigation, coordinator: coordinator))
+        root.addChild(player)
+        root.view.addSubview(player.view)
+        player.didMove(toParent: root)
+        player.view.frame = CGRect(origin: .zero, size: portraitSize)
+        window.makeKeyAndVisible()
         defer {
             window.isHidden = true
             coordinator.dispose()
@@ -1159,15 +1169,17 @@ final class IosVideoHostTests: XCTestCase {
         try await waitForStablePlayerWebView(webView)
 
         let landscapeSize = CGSize(width: portraitSize.height, height: portraitSize.width)
-        window.frame = CGRect(origin: .zero, size: landscapeSize)
+        player.view.frame = CGRect(origin: .zero, size: landscapeSize)
+        player.view.layoutIfNeeded()
         let landscapeMediaMaxWidth = landscapeSize.width - min(380, landscapeSize.width * 0.45)
         try await waitForVideoCondition { webView.frame.width < landscapeMediaMaxWidth }
         try await waitForStablePlayerWebView(webView)
         let frame = webView.convert(webView.bounds, to: window)
-        let safeArea = try safeAreaFrame(of: webView, in: window)
+        let safeArea = try safeAreaFrame(of: webView, in: window, height: landscapeSize.height)
         XCTAssertEqual(frame.midY, safeArea.midY, accuracy: 1, "가로 화면에서 영상이 세로 가운데에 있지 않음")
 
-        window.frame = CGRect(origin: .zero, size: portraitSize)
+        player.view.frame = CGRect(origin: .zero, size: portraitSize)
+        player.view.layoutIfNeeded()
         try await waitForVideoCondition { webView.frame.width == portraitSize.width }
         try await waitForStablePlayerWebView(webView)
     }
@@ -1212,9 +1224,9 @@ final class IosVideoHostTests: XCTestCase {
         }
     }
 
-    private func safeAreaFrame(of webView: WKWebView, in window: UIWindow) throws -> CGRect {
+    private func safeAreaFrame(of webView: WKWebView, in window: UIWindow, height: CGFloat? = nil) throws -> CGRect {
         var ancestor = webView.superview
-        while let view = ancestor, view.bounds.height < window.bounds.height {
+        while let view = ancestor, view.bounds.height < (height ?? window.bounds.height) {
             ancestor = view.superview
         }
         let screenContainer = try XCTUnwrap(ancestor)
