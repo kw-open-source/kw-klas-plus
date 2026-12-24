@@ -1654,7 +1654,7 @@ class HomeBridgeDelegate(private val homeActivity: HomeActivity) {
 
     fun openPage(url: String) {
         homeActivity.runOnUiThread {
-            homeActivity.openWebRoute(url, homeActivity.sessionIdForOtherClass)
+            homeActivity.openWebRoute(url, homeActivity.sessionIdForOtherClass, fromNoticeList = homeActivity.currentTab == "notice")
         }
     }
 
