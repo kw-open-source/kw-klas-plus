@@ -32,6 +32,8 @@ struct iOSApp: App {
 }
 
 private struct LaunchHostView: View {
+    @ObservedObject private var notices = NoticePresentation.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var startupMounted = false
     @State private var splashVisible = true
 
@@ -44,10 +46,20 @@ private struct LaunchHostView: View {
                 .zIndex(1)
         }
         .background(KlasTheme.background.ignoresSafeArea())
-        .task {
-            guard !startupMounted else { return }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { event in
+            if let scene = event.object as? UIWindowScene { notices.presentIfNeeded(in: scene) }
+        }
+        .onChange(of: scenePhase) { phase in
+            notices.handlePhase(phase)
+        }
+        .task(id: scenePhase == .active ? notices.pending?.id : nil) {
+            if scenePhase == .active { notices.presentIfNeeded() }
+        }
+        .task(id: scenePhase == .active && !notices.isReading) {
+            guard scenePhase == .active, !startupMounted, !notices.isReading else { return }
             // 첫 로고 프레임이 표시될 여유를 준 뒤 앱 의존성을 초기화한다.
             do { try await Task.sleep(nanoseconds: 32_000_000) } catch { return }
+            guard !Task.isCancelled, scenePhase == .active, !notices.isReading else { return }
             _ = iOSApp.installStartupServices
             startupMounted = true
         }

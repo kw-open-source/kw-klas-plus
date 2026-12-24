@@ -4,6 +4,8 @@ import UIKit
 
 struct StartupRootView: View {
     @Binding var splashVisible: Bool
+    @ObservedObject private var noticePresentation = NoticePresentation.shared
+    @State private var needsNoticeRefresh = true
     @State private var supportSummary: String?
     @StateObject private var controller: AuthSessionController
     @StateObject private var appLock: AppLockController
@@ -64,9 +66,12 @@ struct StartupRootView: View {
                 splashVisible = visible
             }
         }
-        .modifier(NoticeNavigation(unlocked: isSessionAuthenticated && !shouldHideHome && appLock.mode == nil && scenePhase == .active))
-        .task(id: isSessionAuthenticated && scenePhase == .active) {
-            if isSessionAuthenticated && scenePhase == .active { NoticeMessaging.shared.foreground() }
+        .task(id: isSessionAuthenticated && scenePhase == .active && !noticePresentation.isReading) {
+            guard isSessionAuthenticated, scenePhase == .active, !noticePresentation.isReading, needsNoticeRefresh else { return }
+            await Task.yield()
+            guard !Task.isCancelled, !noticePresentation.isReading else { return }
+            needsNoticeRefresh = false
+            NoticeMessaging.shared.foreground()
         }
         .environmentObject(appLock)
         .environmentObject(libraryQr)
@@ -107,7 +112,10 @@ struct StartupRootView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { AcademicReminderHost.shared.foreground() }
-            if phase == .background { AcademicReminderHost.shared.scheduleRefresh() }
+            if phase == .background {
+                needsNoticeRefresh = true
+                AcademicReminderHost.shared.scheduleRefresh()
+            }
             controller.setAppActive(phase == .active)
             libraryQr.handleScenePhase(phase)
             applyAppLock(for: phase)
@@ -120,8 +128,12 @@ struct StartupRootView: View {
                     appLock: appLock
                 )
             } else {
+                needsNoticeRefresh = true
                 appLock.dismissUnlockCover()
             }
+        }
+        .onChange(of: noticePresentation.isReading) { reading in
+            if !reading && scenePhase == .active { applyAppLock(for: .active) }
         }
         .onOpenURL { url in
             if academicWidgets.handleOpenURL(
@@ -192,7 +204,7 @@ struct StartupRootView: View {
             appLock.handleScenePhase(phase)
             return
         }
-        guard isSessionAuthenticated, !libraryQr.isQrBypassActive else { return }
+        guard isSessionAuthenticated, !noticePresentation.isReading, !libraryQr.isQrBypassActive else { return }
         appLock.handleScenePhase(phase)
     }
 

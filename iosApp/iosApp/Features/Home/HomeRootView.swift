@@ -188,6 +188,9 @@ struct HomeRootView: View {
                 sessionToken: coordinator.sessionToken,
                 coordinator: coordinator
             )
+        case let .publicNotice(url):
+            PublicNoticeScreen(url: url)
+                .navigationBarBackButtonHidden()
         case let .link(url):
             LinkView(
                 url: url,
