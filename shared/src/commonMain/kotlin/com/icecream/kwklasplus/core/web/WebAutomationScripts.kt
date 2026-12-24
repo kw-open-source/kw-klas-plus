@@ -149,7 +149,7 @@ object KlasWebAutomationScripts {
     )
 
     fun makeNoticeScrollable(): WebScript = WebScript(
-        "var contents=document.querySelector('.contents');if(contents)contents.style.overflowY='scroll';",
+        "var contents=document.querySelector('.contents');if(contents){contents.style.overflowX='auto';contents.style.overflowY='scroll';}",
     )
 }
 
