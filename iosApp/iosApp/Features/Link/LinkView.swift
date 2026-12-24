@@ -46,7 +46,10 @@ final class LinkHostAdapter: LinkBridgeHost {
     weak var model: LinkScreenModel?
 
     func openPage(url: String) {
-        Task { @MainActor in model?.coordinator?.openWeb(url: url) }
+        Task { @MainActor in
+            guard let model else { return }
+            model.coordinator?.openWeb(url: url, fromNoticeList: model.holder.webView.url?.path == "/notice")
+        }
     }
 
     func openLecturePlanPage(id: String) {

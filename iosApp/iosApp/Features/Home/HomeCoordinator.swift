@@ -18,6 +18,7 @@ enum HomeDestination: Hashable {
     case lecturePlan(subjectId: String)
     case video(subjectId: String, yearSemester: String)
     case link(url: String)
+    case publicNotice(url: URL)
     case settings
 }
 
@@ -535,7 +536,7 @@ final class HomeCoordinator: ObservableObject {
         openVideo(subjectId: subjectId, yearSemester: yearSemester, replacingCurrent: replacingCurrent)
     }
 
-    func openWeb(url: String) {
+    func openWeb(url: String, fromNoticeList: Bool = false) {
         if DemoSession.shared.active && DemoWebScripts.shared.isSchoolUrl(url: url) {
             showToast("데모 모드에서는 학교 페이지를 사용할 수 없어요.")
             return
@@ -543,7 +544,14 @@ final class HomeCoordinator: ObservableObject {
         let resolution = routeFactory.web(url: url, session: sessionToken)
         guard resolution is AppRouteResolutionAccepted else { return }
 
-        path.append(HomeDestination.link(url: Self.productWebURL(url)))
+        path.append(Self.webDestination(url: url, fromNoticeList: fromNoticeList))
+    }
+
+    static func webDestination(url: String, fromNoticeList: Bool) -> HomeDestination {
+        if NoticeLink.shared.isArticle(url: url, fromNoticeList: fromNoticeList), let article = URL(string: url) {
+            return .publicNotice(url: article)
+        }
+        return .link(url: productWebURL(url))
     }
 
     static func productWebURL(_ url: String, configuredBase: String = KlasUrls.shared.KLAS_PLUS_BASE) -> String {
@@ -1238,7 +1246,10 @@ final class HomeBridgeHostAdapter: HomeBridgeHost {
     }
 
     func openPage(url: String) {
-        Task { @MainActor in coordinator?.openWeb(url: url) }
+        Task { @MainActor in
+            guard let coordinator else { return }
+            coordinator.openWeb(url: url, fromNoticeList: coordinator.currentTab == "notice")
+        }
     }
 
     func openExternalPage(url: String) {

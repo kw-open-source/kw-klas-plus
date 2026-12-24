@@ -68,8 +68,30 @@ private struct FloatingWebBack: ViewModifier {
     }
 
     private var backButton: some View {
-        let button = Button(action: onBack) {
-            Image(systemName: "chevron.left")
+        FloatingWebButton(systemImage: "chevron.left", action: onBack)
+            .accessibilityLabel("뒤로")
+            .accessibilityIdentifier("floating_web_back")
+    }
+
+    private static func matchesProductOrigin(_ url: URL) -> Bool {
+        guard let product = URL(string: KlasUrls.shared.KLAS_PLUS_BASE) else { return false }
+        return url.scheme == product.scheme && url.host == product.host && url.port == product.port
+            && url.user == nil && url.password == nil
+    }
+
+    private struct Layout {
+        let url: URL
+        let maxWidth: CGFloat
+    }
+}
+
+struct FloatingWebButton: View {
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        let button = Button(action: action) {
+            Image(systemName: systemImage)
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(KlasTheme.primary)
         }
@@ -89,19 +111,5 @@ private struct FloatingWebBack: ViewModifier {
         .controlSize(.large)
         .hoverEffect(.highlight)
         .frame(width: 44, height: 44)
-        .accessibilityLabel("뒤로")
-        .accessibilityIdentifier("floating_web_back")
-    }
-
-    private static func matchesProductOrigin(_ url: URL) -> Bool {
-        guard let product = URL(string: KlasUrls.shared.KLAS_PLUS_BASE) else { return false }
-        return url.scheme == product.scheme && url.host == product.host && url.port == product.port
-            && url.user == nil && url.password == nil
-    }
-
-    private struct Layout {
-        let url: URL
-        let maxWidth: CGFloat
     }
 }
-

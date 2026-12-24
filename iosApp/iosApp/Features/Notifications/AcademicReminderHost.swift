@@ -323,11 +323,15 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-           let url = NoticeMessaging.link(response.notification.request.content.userInfo) {
-            DispatchQueue.main.async { NoticeMessaging.shared.destination = url }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { NoticePresentation.shared.receive(response) }
+            completionHandler()
+        } else {
+            Task { @MainActor in
+                NoticePresentation.shared.receive(response)
+                completionHandler()
+            }
         }
-        completionHandler()
     }
 
 }
@@ -350,6 +354,15 @@ final class ReminderAppDelegate: NSObject, UIApplicationDelegate {
         AcademicReminderHost.shared.registerLaunchHandlers()
         return true
     }
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if let response = options.notificationResponse { NoticePresentation.shared.receive(response) }
+        return UISceneConfiguration(name: nil, sessionRole: session.role)
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         NoticeMessaging.shared.registered(token)
     }
