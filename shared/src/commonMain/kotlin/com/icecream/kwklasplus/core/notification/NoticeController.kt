@@ -61,12 +61,14 @@ internal class NoticeApi(private val http: HttpClient) {
 
 private const val KEYWORD_RENEWAL_SECONDS = 30L * 24 * 60 * 60
 
+private fun NoticePreferences.renewalDue(now: Long) =
+    enabled && keywords.isNotEmpty() && (renewed <= 0 || now < renewed || now - renewed >= KEYWORD_RENEWAL_SECONDS)
+
 internal suspend fun NoticePreferences.renewKeywords(
     now: Long,
     register: suspend (String) -> NoticeKeyword,
 ): NoticePreferences {
-    if (!enabled || keywords.isEmpty()) return this
-    if (renewed > 0 && now >= renewed && now - renewed < KEYWORD_RENEWAL_SECONDS) return this
+    if (!renewalDue(now)) return this
     return copy(keywords = keywords.map { register(it.keyword) }, renewed = now)
 }
 
@@ -136,7 +138,20 @@ class NoticeController internal constructor(
         }
     }
 
-    fun refresh() = submit(blocking = true) {
+    fun resumeSync() {
+        if (!needsSync || DemoSession.active || busy) return
+        if (prefs.enabled && cache.catalog == null) {
+            refreshCatalog(blocking = false)
+        } else if (prefs.renewalDue(platform.nowSeconds())) {
+            submit { renewIfDue() }
+        } else if (!syncing && (cache.pending.isNotEmpty() || cache.applied != desiredTopics())) {
+            retry()
+        }
+    }
+
+    fun refresh() = refreshCatalog(blocking = true)
+
+    private fun refreshCatalog(blocking: Boolean) = submit(blocking) {
         if (!prefs.enabled && needsSync) startSync()
         val catalog = runCatching { api.catalog() }.getOrElse {
             error = "게시판을 불러오지 못했어요."
@@ -155,8 +170,12 @@ class NoticeController internal constructor(
             else -> catalog.department(dept)
         }
         save(cache.copy(catalog = catalog, prefs = prefs.withDepartment(catalog, ids)))
+        renewIfDue()
+    }
+
+    private suspend fun renewIfDue() {
         val renewed = runCatching { prefs.renewKeywords(platform.nowSeconds(), api::register) }.getOrNull()
-        if (DemoSession.active) return@submit
+        if (DemoSession.active) return
         if (renewed == null) error = "키워드를 갱신하지 못했어요."
         else if (renewed !== prefs) update(renewed)
     }
