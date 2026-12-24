@@ -9,6 +9,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.icecream.kwklasplus.IntentExtras
 import com.icecream.kwklasplus.LaunchGateActivity
+import com.icecream.kwklasplus.VideoPlayerActivity
 import com.icecream.kwklasplus.LibraryQRWidgetActivity
 import com.icecream.kwklasplus.LinkViewActivity
 import com.icecream.kwklasplus.LoginActivity
@@ -43,6 +44,7 @@ class AppLifecycleObserver(
             activity is LaunchGateActivity ||
             activity is LibraryQRWidgetActivity ||
             activity is MainActivity ||
+            activity is com.icecream.kwklasplus.notification.PublicNoticeActivity ||
             activity is LoginActivity ||
             activity is WidgetEntryActivity ||
             isUnauthenticatedLink
@@ -56,6 +58,7 @@ class AppLifecycleObserver(
 
     override fun onStop(owner: LifecycleOwner) {
         super.onStop(owner)
+        VideoPlayerActivity.cancelWaitingNotice()
         sessionKeepAlive.onBackground()
         val state = AppLockState(AppLockManager.isAppLockEnabled(context), AppLockManager.isUnlocked)
         AppLockManager.isUnlocked = policy.reduce(state, AppLockEvent.EnteredBackground).unlocked
@@ -64,6 +67,7 @@ class AppLifecycleObserver(
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
     override fun onActivityStarted(activity: Activity) {}
     override fun onActivityResumed(activity: Activity) {
+        VideoPlayerActivity.trackForeground(activity)
         requestUnlockIfNeeded(activity)
     }
     override fun onActivityPaused(activity: Activity) {}
