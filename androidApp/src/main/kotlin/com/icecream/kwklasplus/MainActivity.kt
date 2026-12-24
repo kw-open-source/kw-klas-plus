@@ -46,7 +46,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) (application as MainApplication).notices.capture(intent)
+        if (savedInstanceState == null && (application as MainApplication).notices.openNotification(this, intent)) {
+            finish()
+            return
+        }
         if (savedInstanceState != null) {
             entranceFinished.complete(Unit)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
