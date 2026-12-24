@@ -49,7 +49,7 @@ class NoticeMessaging(private val app: MainApplication) : NoticePlatform {
 
     fun foreground(activity: Activity) {
         if (DemoSession.active || (AppLockManager.isAppLockEnabled(activity) && !AppLockManager.isUnlocked)) return
-        if (controller.needsSync && configured && !controller.busy) controller.refresh()
+        if (controller.needsSync && configured && !controller.busy) controller.resumeSync()
         val url = pendingUrl ?: return
         pendingUrl = null
         runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
