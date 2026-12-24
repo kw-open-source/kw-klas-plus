@@ -731,6 +731,16 @@ final class IosHomeHostTests: XCTestCase {
     }
 
     @MainActor
+    func testNoticeReaderIsScopedToArticlesAndNoticeList() throws {
+        let campus = "https://www.kw.ac.kr/ko/life/notice.jsp?DUID=1"
+        let department = "https://ce.kw.ac.kr/board/123"
+        let meal = "https://www.kw.ac.kr/ko/life/facility11.jsp"
+        XCTAssertEqual(HomeCoordinator.webDestination(url: campus, fromNoticeList: false), .publicNotice(url: try XCTUnwrap(URL(string: campus))))
+        XCTAssertEqual(HomeCoordinator.webDestination(url: department, fromNoticeList: true), .publicNotice(url: try XCTUnwrap(URL(string: department))))
+        XCTAssertEqual(HomeCoordinator.webDestination(url: meal, fromNoticeList: false), .link(url: meal))
+    }
+
+    @MainActor
     func testUniversityNoticeOpenPagePushesInAppLink() {
         let coordinator = makeHomeCoordinator()
         defer { coordinator.dispose() }

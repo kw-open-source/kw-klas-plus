@@ -774,6 +774,21 @@ final class IosVideoHostTests: XCTestCase {
         XCTAssertNil(coordinator.activeVideoModel)
     }
 
+    func testNoticeOnlyRequestsPipForActivePlaybackAndKeepsPlayerUntilConfirmed() {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+        showPlayer(model)
+        let before = model.lastVideoScriptSource
+        model.prepareForPublicNotice()
+        XCTAssertEqual(model.lastVideoScriptSource, before)
+        model.uiState.isPlaying = true
+        model.prepareForPublicNotice()
+        XCTAssertEqual(model.lastVideoScriptSource, PlayerWebScripts.shared.enterPictureInPicture().reveal())
+        XCTAssertTrue(model.isPlayerVisible)
+        XCTAssertFalse(model.isInPictureInPicture)
+    }
+
     func testStartPictureInPictureInvokesDismissAndRestorePipNavigatesToVideo() async throws {
         let coordinator = makeCoordinator()
         defer { coordinator.dispose() }

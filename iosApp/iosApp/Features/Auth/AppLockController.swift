@@ -170,7 +170,13 @@ final class AppLockController: ObservableObject {
     func promptUnlockBiometricIfNeeded() {
         guard mode == .unlock, biometricVisible, !didAutoPromptBiometric else { return }
         didAutoPromptBiometric = true
-        Task { await authenticateUnlock() }
+        Task {
+            guard mode == .unlock, !NoticePresentation.shared.isReading else {
+                didAutoPromptBiometric = false
+                return
+            }
+            await authenticateUnlock()
+        }
     }
 
     func requestUnlockBiometric() {

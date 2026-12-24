@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct LockScreenView: View {
+    @ObservedObject private var notices = NoticePresentation.shared
+    @Environment(\.scenePhase) private var phase
     @ObservedObject var controller: AppLockController
 
     var body: some View {
@@ -52,7 +54,12 @@ struct LockScreenView: View {
         }
         .interactiveDismissDisabled()
         .overlay(alignment: .bottom) { toast }
-        .onAppear { controller.promptUnlockBiometricIfNeeded() }
+        .task(id: phase == .active && !notices.isReading) {
+            guard phase == .active, !notices.isReading else { return }
+            await Task.yield()
+            guard !Task.isCancelled, !notices.isReading else { return }
+            controller.promptUnlockBiometricIfNeeded()
+        }
         .accessibilityIdentifier("lock_screen")
     }
 
