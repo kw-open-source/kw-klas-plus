@@ -257,7 +257,7 @@ class LinkViewActivity : AppCompatActivity() {
 class LinkBridgeDelegate(private val activity: LinkViewActivity) {
     fun openPage(url: String) {
         activity.runOnUiThread {
-            activity.openWebRoute(url, activity.sessionId)
+            activity.openWebRoute(url, activity.sessionId, fromNoticeList = activity.webView.url?.let { Uri.parse(it).path?.trimEnd('/') } == "/notice")
         }
     }
 
