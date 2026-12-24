@@ -79,10 +79,25 @@ data class NoticePreferences(
 
 object NoticeLink {
     private val allowed = Regex("""https://(?:[a-zA-Z0-9-]+\.)*(?:kw\.ac\.kr|kwmedia\.info|kwuarchitecture\.com)/[^\s\\]*""")
+    fun isArticle(url: String, fromNoticeList: Boolean): Boolean {
+        if (!inApp(url, external = false)) return false
+        val path = url.substringBefore('?').substringBefore('#')
+        return fromNoticeList || path.endsWith("/notice.jsp")
+    }
+
+    fun inApp(url: String, external: Boolean): Boolean {
+        if (external || !isAllowed(url)) return false
+        val host = url.substringAfter("https://").substringBefore('/').lowercase()
+        return (host == "kw.ac.kr" || host.endsWith(".kw.ac.kr")) && host != "klas.kw.ac.kr"
+    }
+
+    private fun isAllowed(url: String) =
+        url.length <= 4096 && allowed.matches(url) && url.none(Char::isISOControl)
+
     fun validate(data: Map<String, String>): String? {
         if (data["v"] != "1" || data["event"] !in setOf("new", "updated") ||
             data["external"] !in setOf("true", "false") || "category" !in data ||
             listOf("title", "boardId", "noticeId").any { data[it].isNullOrBlank() }) return null
-        return data["url"]?.takeIf { it.length <= 4096 && allowed.matches(it) && it.none(Char::isISOControl) }
+        return data["url"]?.takeIf(::isAllowed)
     }
 }

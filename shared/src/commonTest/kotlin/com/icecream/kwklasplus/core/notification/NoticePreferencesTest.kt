@@ -28,6 +28,27 @@ class NoticePreferencesTest {
         assertFalse("notice-q-test-ce" in on.copy(customScope = setOf("kw")).topics(catalog))
     }
 
+    @Test fun onlyNoticeArticlesAndNoticeListLinksUseReader() {
+        assertTrue(NoticeLink.isArticle("https://www.kw.ac.kr/ko/life/notice.jsp?BoardMode=view&DUID=10", false))
+        assertTrue(NoticeLink.isArticle("https://ce.kw.ac.kr/board/10", true))
+        assertFalse(NoticeLink.isArticle("https://ce.kw.ac.kr/board/10", false))
+        assertFalse(NoticeLink.isArticle("https://www.kw.ac.kr/ko/life/facility11.jsp?next=/notice.jsp", false))
+        assertFalse(NoticeLink.isArticle("https://klas.kw.ac.kr/notice.jsp", true))
+        assertFalse(NoticeLink.isArticle("https://kw.ac.kr.example.org/notice.jsp", true))
+    }
+
+    @Test fun onlyPublicCampusLinksUseTheReader() {
+        assertTrue(NoticeLink.inApp("https://www.kw.ac.kr/ko/life/notice.jsp?id=1", false))
+        assertTrue(NoticeLink.inApp("https://ce.kw.ac.kr/board", false))
+        assertFalse(NoticeLink.inApp("https://www.kw.ac.kr/notice.jsp", true))
+        for (host in listOf("kwmedia.info", "kwuarchitecture.com", "klas.kw.ac.kr", "kw.ac.kr.evil", "a@kw.ac.kr", "kw.ac.kr:443")) {
+            assertFalse(NoticeLink.inApp("https://$host/notice.jsp", false))
+        }
+        val script = com.icecream.kwklasplus.core.web.KlasWebAutomationScripts.makeNoticeScrollable().reveal()
+        assertTrue("overflowX='auto'" in script)
+        assertTrue("overflowY='scroll'" in script)
+    }
+
     @Test fun validateBeforeNavigation() {
         val data = mapOf("v" to "1", "event" to "new", "category" to "", "external" to "false",
             "boardId" to "ce", "title" to "공지", "noticeId" to "1", "url" to "https://ce.kw.ac.kr/a")
