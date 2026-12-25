@@ -4,6 +4,11 @@ import com.icecream.kwklasplus.core.network.KlasApiCore
 import com.icecream.kwklasplus.core.network.KlasUserAgent
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -23,6 +28,50 @@ class NoticeSyncTest {
     private val controller = create()
 
     @AfterTest fun close() { http.close() }
+
+    @Test fun overlappingResumesShareCatalogRecoveryAndAllowRetryAfterFailure() = runBlocking {
+        val missing = DeferredTopics(initial.copy(catalog = null))
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var requests = 0
+        val client = HttpClient(MockEngine {
+            requests++
+            if (requests == 1) {
+                started.complete(Unit)
+                release.await()
+                respond("invalid")
+            } else {
+                respond(Json.encodeToString(NoticeCatalog.serializer(), catalog))
+            }
+        })
+        try {
+            val controller = NoticeController(missing, klas, this) { NoticeApi(client) }
+            suspend fun awaitRequests() {
+                val pending = coroutineContext.job.children.toList()
+                withTimeout(5_000) { pending.joinAll() }
+            }
+            controller.resumeSync()
+            withTimeout(5_000) { started.await() }
+            assertFalse(controller.busy)
+            repeat(3) { controller.resumeSync() }
+            release.complete(Unit)
+            awaitRequests()
+            assertEquals(1, requests)
+            assertNotNull(controller.error)
+            assertNull(missing.saved.catalog)
+            repeat(3) { controller.resumeSync() }
+            awaitRequests()
+            assertEquals(2, requests)
+            assertEquals(catalog, missing.saved.catalog)
+            controller.resumeSync()
+            controller.refresh()
+            awaitRequests()
+            assertEquals(3, requests)
+        } finally {
+            release.complete(Unit)
+            client.close()
+        }
+    }
 
     @Test fun keywordRenewalWaitsThirtyDaysAndOnlyAdvancesAfterSuccess() = runBlocking {
         val word = NoticeKeyword("장학", "notice-q-test")
