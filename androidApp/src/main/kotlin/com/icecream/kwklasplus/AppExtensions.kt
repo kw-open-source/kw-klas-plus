@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.view.HapticFeedbackConstants
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.android.gms.common.util.DeviceProperties.isTablet
@@ -27,6 +28,13 @@ val Context.demoPreferences: SharedPreferences
 
 val Context.appPreferences: SharedPreferences
     get() = if (com.icecream.kwklasplus.core.demo.DemoSession.active) demoPreferences else accountPreferences
+
+internal val Context.appNightMode: Int
+    get() = when (appPreferences.getString(AppPrefs.APP_THEME, "system")) {
+        "light" -> AppCompatDelegate.MODE_NIGHT_NO
+        "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+    }
 
 val Context.encryptedPreferences: SharedPreferences
     get() {

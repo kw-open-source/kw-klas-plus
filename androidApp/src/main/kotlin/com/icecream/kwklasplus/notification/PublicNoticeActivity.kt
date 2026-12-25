@@ -1,6 +1,7 @@
 package com.icecream.kwklasplus.notification
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -8,7 +9,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.icecream.kwklasplus.appNightMode
+import com.icecream.kwklasplus.destroyOwnedWebView
 import com.icecream.kwklasplus.core.demo.DemoSession
 import com.icecream.kwklasplus.core.notification.NoticeLink
 import com.icecream.kwklasplus.core.web.KlasWebAutomationScripts
@@ -36,7 +39,7 @@ internal fun Activity.openPublicLink(url: String) {
         .onFailure { Toast.makeText(this, "공지를 열 수 없어요.", Toast.LENGTH_SHORT).show() }
 }
 
-class PublicNoticeActivity : ComponentActivity() {
+class PublicNoticeActivity : AppCompatActivity() {
     companion object {
         fun intent(host: Activity, url: String) =
             Intent(host, PublicNoticeActivity::class.java).setData(Uri.parse(url))
@@ -44,6 +47,11 @@ class PublicNoticeActivity : ComponentActivity() {
 
     private var loading by mutableStateOf(true)
     private var reader: WebView? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        delegate.localNightMode = newBase.appNightMode
+        super.attachBaseContext(newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,8 +125,9 @@ class PublicNoticeActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        reader?.destroyOwnedWebView()
+        reader = null
         super.onDestroy()
-        reader?.destroy()
     }
 }
 
