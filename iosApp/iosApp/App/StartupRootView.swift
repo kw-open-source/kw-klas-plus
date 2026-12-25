@@ -3,7 +3,9 @@ import SwiftUI
 import UIKit
 
 struct StartupRootView: View {
+    @EnvironmentObject private var access: LaunchAccess
     @Binding var splashVisible: Bool
+    @Binding var pendingURL: URL?
     @ObservedObject private var noticePresentation = NoticePresentation.shared
     @State private var needsNoticeRefresh = true
     @State private var supportSummary: String?
@@ -14,8 +16,9 @@ struct StartupRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    init(splashVisible: Binding<Bool>) {
+    init(splashVisible: Binding<Bool>, pendingURL: Binding<URL?>) {
         _splashVisible = splashVisible
+        _pendingURL = pendingURL
         let auth = AuthSessionController()
         let lock = AppLockController(store: auth.authRuntime.dependencies.appLockStore)
         _controller = StateObject(wrappedValue: auth)
@@ -24,14 +27,7 @@ struct StartupRootView: View {
             wrappedValue: LibraryQrController(
                 service: auth.authRuntime.dependencies.libraryService,
                 appLock: lock,
-                isSessionAuthenticated: { auth.phase == .authenticated },
-                colorScheme: {
-                    switch auth.authRuntime.dependencies.stringPreference(key: "appTheme") {
-                    case "dark": return .dark
-                    case "light": return .light
-                    default: return nil
-                    }
-                }
+                isSessionAuthenticated: { auth.phase == .authenticated }
             )
         )
     }
@@ -103,8 +99,11 @@ struct StartupRootView: View {
                 .preferredColorScheme(lockColorScheme)
         }
         .task {
+            guard access.state.notice == nil else { return }
+            access.controller = controller
+            openPendingURL()
             await Task.yield()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, access.state.notice == nil else { return }
             controller.setAppActive(scenePhase == .active)
             controller.start()
             if scenePhase == .active { AcademicReminderHost.shared.foreground() }
@@ -131,19 +130,29 @@ struct StartupRootView: View {
                 needsNoticeRefresh = true
                 appLock.dismissUnlockCover()
             }
+            if !isRestoringSession { libraryQr.consumePendingWidgetSettings() }
         }
         .onChange(of: noticePresentation.isReading) { reading in
             if !reading && scenePhase == .active { applyAppLock(for: .active) }
         }
-        .onOpenURL { url in
-            if academicWidgets.handleOpenURL(
-                url,
-                isAuthenticated: isSessionAuthenticated,
-                appLock: appLock
-            ) {
-                return
-            }
-            _ = libraryQr.handleOpenURL(url)
+        .onChange(of: pendingURL) { _ in
+            openPendingURL()
+        }
+    }
+
+    private func openPendingURL() {
+        guard let url = pendingURL else { return }
+        pendingURL = nil
+        if academicWidgets.handleOpenURL(url, isAuthenticated: isSessionAuthenticated, appLock: appLock) {
+            return
+        }
+        _ = libraryQr.handleOpenURL(url, isRestoringSession: isRestoringSession)
+    }
+
+    private var isRestoringSession: Bool {
+        switch controller.phase {
+        case .checkingNetwork, .bootstrapping, .authenticating: true
+        case .authenticated, .needsCredentials, .setup, .blocked: false
         }
     }
 
@@ -223,7 +232,7 @@ struct StartupRootView: View {
 
     private var blockedAlertPresented: Binding<Bool> {
         Binding(
-            get: { supportSummary == nil && (isBlocked || controller.loginFailureNotice != nil) },
+            get: { !libraryQr.isQrBypassActive && supportSummary == nil && (isBlocked || controller.loginFailureNotice != nil) },
             set: { _ in }
         )
     }
