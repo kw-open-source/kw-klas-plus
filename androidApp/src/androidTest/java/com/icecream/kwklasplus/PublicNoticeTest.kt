@@ -97,6 +97,31 @@ class PublicNoticeTest {
         }
     }
 
+    @Test fun noticeOpensImmediatelyWhenPipIsRejected() {
+        ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
+            var opened = 0
+            scenario.onActivity { player ->
+                player.KLASWebView.webViewClient = android.webkit.WebViewClient()
+                player.KLASWebView.stopLoading()
+                player.listWebView.stopLoading()
+                player.withSinglePlayback {}
+                player.isPlayerVisible = true
+                player.isPlaying = true
+                assertTrue(VideoPlayerActivity.deferNoticeUntilResume(player.taskId) { opened++ })
+                VideoPlayerActivity.trackForeground(player)
+                var attempts = 0
+                player.resumePendingNotice {
+                    attempts++
+                    false
+                }
+                assertEquals(1, attempts)
+                assertEquals(1, opened)
+                player.resumePendingNotice { error("already consumed") }
+                assertEquals(1, opened)
+            }
+        }
+    }
+
     @Test fun playingLectureEntersPipWhenOpeningNotice() {
         org.junit.Assume.assumeTrue(app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE))
         ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
