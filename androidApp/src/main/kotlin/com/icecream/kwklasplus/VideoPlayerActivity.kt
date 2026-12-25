@@ -720,7 +720,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun startPIP() {
-        if (!isPlayerVisible) return
+        requestPip(showFailure = true)
+    }
+
+    private fun requestPip(showFailure: Boolean): Boolean {
+        if (!isPlayerVisible) return false
         if (
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             !isInPictureInPictureMode
@@ -777,12 +781,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             )
 
             val result = appDependencies.pictureInPicture(this).enterNow(pictureInPictureState(), actions, pipSourceRect, closePipAction())
-            if (result !is PlatformActionResult.Success) {
-                isPipPresentation = false
-                if (fullscreenView != null) showController()
-                Toast.makeText(this, "PIP를 시작하지 못했습니다. 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
-            }
+            if (result is PlatformActionResult.Success) return true
+            isPipPresentation = false
+            if (fullscreenView != null) showController()
+            if (showFailure) Toast.makeText(this, "PIP를 시작하지 못했습니다. 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
         }
+        return false
     }
 
     private fun capturePipSourceRect() {
@@ -932,15 +936,19 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
+        resumePendingNotice { requestPip(showFailure = false) }
+    }
+
+    internal fun resumePendingNotice(enterPip: () -> Boolean) {
         val notice = pendingNotice ?: return
         if (!notice.isFresh()) {
             pendingNotice = null
             return
         }
         if (!isPlaying || !ownsPlayback() || isInPictureInPictureMode) return openPendingNotice()
-        // PiP 전환 완료를 기다리되 OS가 진입을 거부해도 공지를 열 수 있게 한다.
+        if (!enterPip()) return openPendingNotice()
+        // 진입 요청은 수락됐지만 전환 완료 콜백이 오지 않는 경우에만 대비한다.
         window.decorView.postDelayed(noticeFallback, 1000)
-        startPIP()
     }
 
     override fun onResume() {
@@ -1027,7 +1035,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             updatePipActions()
         } else {
-            startPIP()
+            requestPip(showFailure = false)
         }
     }
 
