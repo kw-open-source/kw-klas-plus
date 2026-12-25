@@ -70,8 +70,15 @@ class IosAuthRuntime(
     private var sessionLeaseManager: SessionLeaseManager? = null
     private var sessionKeepAliveJob: Job? = null
 
+    private var startupJob: Job? = null
+
+    fun cancelStartup() {
+        startupJob?.cancel()
+        startupJob = null
+    }
+
     fun loadCredential(onResult: (StoredCredential?) -> Unit) {
-        scope.launch {
+        startupJob = scope.launch {
             onResult(runCatching { dependencies.credentialStore.load() }.getOrNull())
         }
     }
@@ -89,7 +96,7 @@ class IosAuthRuntime(
     }
 
     fun maintainSession(userAgent: String, onResult: (SessionLeaseResult) -> Unit) {
-        scope.launch {
+        startupJob = scope.launch {
             onResult(leaseManager(userAgent).maintain())
         }
     }
@@ -124,7 +131,7 @@ class IosAuthRuntime(
         credential: StoredCredential,
         onResult: (LoginResult) -> Unit,
     ) {
-        scope.launch {
+        startupJob = scope.launch {
             onResult(
                 dependencies.loginUseCase(dependencies.httpAuthDriver(tokenEncryptor))
                     .resume(credential),
