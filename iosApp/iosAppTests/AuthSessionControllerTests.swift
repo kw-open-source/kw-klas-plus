@@ -5,6 +5,16 @@ import XCTest
 
 @MainActor
 final class AuthSessionControllerTests: XCTestCase {
+    func testGateCancellationPreventsPendingAndRepeatedStartup() async {
+        let controller = makeController(networkPath: FakeNetworkPathChecker(satisfied: false))
+        controller.start()
+        controller.cancelStartup()
+        controller.start()
+        await Task.yield()
+        await Task.yield()
+        XCTAssertEqual(controller.phase, .checkingNetwork)
+    }
+
     func testDemoSessionRestoresUntilExplicitLogout() {
         let suite = "com.icecream.kwklasplus.test.demo.restore.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
