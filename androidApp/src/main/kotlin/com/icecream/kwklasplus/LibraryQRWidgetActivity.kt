@@ -3,7 +3,6 @@ package com.icecream.kwklasplus
 import android.content.Context
 import android.content.Intent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import android.os.Bundle
 import androidx.fragment.app.DialogFragment
 import com.icecream.kwklasplus.modal.LibraryQRModal
@@ -11,11 +10,7 @@ import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
 
 class LibraryQRWidgetActivity : AppCompatActivity() {
     override fun attachBaseContext(newBase: Context) {
-        delegate.localNightMode = when (newBase.appPreferences.getString(AppPrefs.APP_THEME, "system")) {
-            "light" -> AppCompatDelegate.MODE_NIGHT_NO
-            "dark" -> AppCompatDelegate.MODE_NIGHT_YES
-            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        }
+        delegate.localNightMode = newBase.appNightMode
         super.attachBaseContext(newBase)
     }
 

@@ -1,7 +1,11 @@
 package com.icecream.kwklasplus
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.icecream.kwklasplus.notification.PublicNoticeActivity
@@ -24,6 +28,34 @@ class PublicNoticeTest {
         putExtra("external", "false")
         putExtra("event", "new")
         putExtra("url", url)
+    }
+
+    @Test fun readerUsesSavedThemeBeforeHomeAndDetachesWebViewOnClose() {
+        val prefs = app.appPreferences
+        val previous = prefs.getString(AppPrefs.APP_THEME, null)
+        val night = Configuration.UI_MODE_NIGHT_MASK
+        val dark = app.resources.configuration.uiMode and night != Configuration.UI_MODE_NIGHT_YES
+        fun findReader(view: View): WebView? = when (view) {
+            is WebView -> view
+            is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findReader(view.getChildAt(it)) }
+            else -> null
+        }
+        try {
+            prefs.edit().putString(AppPrefs.APP_THEME, if (dark) "dark" else "light").apply()
+            val intent = Intent(app, PublicNoticeActivity::class.java).setData(Uri.parse(url))
+            lateinit var reader: WebView
+            ActivityScenario.launch<PublicNoticeActivity>(intent).use { scenario ->
+                scenario.onActivity {
+                    val expected = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                    assertEquals(expected, it.resources.configuration.uiMode and night)
+                    reader = requireNotNull(findReader(it.window.decorView))
+                    assertNotNull(reader.parent)
+                }
+            }
+            instrumentation.runOnMainSync { assertNull(reader.parent) }
+        } finally {
+            prefs.edit().putString(AppPrefs.APP_THEME, previous).apply()
+        }
     }
 
     @Test fun noticeListOpensSamePrivateReaderWithoutSession() {
