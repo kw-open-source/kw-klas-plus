@@ -25,6 +25,8 @@ flowchart LR
 
 `commonMain`에는 `Context`, `Activity`, `WebView`, `UIViewController`, `WKWebView`, Compose·SwiftUI 타입을 넣지 마세요. 공통 의미는 port/result로 표현하고, 화면이나 WebView 수명주기에 묶인 구현은 각 앱에 둡니다. 큰 OS 기능을 무조건 `expect/actual`로 만들 필요도 없어요.
 
+앱 실행 시 공통 LaunchGate가 인증과 병렬로 접속 안내를 조회한다. 응답 전에는 메인에 진입할 수 있고 조회 실패 시에도 진입을 허용한다. 차단 화면과 재조회, 인증 취소 및 롤백은 [ADR-019](adr/ADR-019-launch-gate.md)를 따른다.
+
 ## 인증·세션·저장소
 
 심사용 데모 모드는 [ADR-016](adr/ADR-016-review-demo-mode.md)을 따른다. 예약 계정은 실제 암호화·인증 전에 분리하고 잘못된 데모 비밀번호도 학교에 전송하지 않는다. 데모 SESSION과 fixture는 메모리에만 존재하며 기존 계정·SESSION·cookie는 보존한다. 데모 로그인 여부는 별도 플랫폼 설정의 `demo_session_active`에 기록해 명시적 로그아웃 전까지 복원하고, 프로세스 재시작 시 fixture 데이터는 초기화한다. Android 공통 의존성과 위젯 관찰 대상은 일반 계정 `AppPrefs.MAIN`에 고정하고 화면용 preferences만 전환한다. iOS 위젯의 데모 종료 정리는 앱 수명에 맞춰 한 번 등록한다. Native Ktor·WebView 학교 요청과 웹 legacy proxy fallback을 차단하고 공통 fixture만 사용한다. 신뢰된 origin의 document-start 마커로 Native·웹 상태를 공유하며 브리지 검증은 유지한다. 데모 캘린더·제출·진행률은 메모리에서만 변경하고 로그아웃 시 폐기한다. 위협: 잘못된 데모 계정의 실서버 전송, 미지원 경로의 실서버 fallback, 실제 웹 캐시 노출, 로그아웃 후 늦은 응답, 실계정 알림 ledger·위젯 cache·출입증 저장소의 의도하지 않은 변경이다. 관련 회귀 테스트와 호환 배포·롤백은 ADR에 기록한다.
