@@ -32,6 +32,9 @@ import com.icecream.kwklasplus.feature.startup.AuthenticationLoadingScreen
 import com.icecream.kwklasplus.ui.theme.KlasPlusTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : AppCompatActivity() {
@@ -88,7 +91,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         lockPortraitOnPhone()
-        lifecycleScope.launch { routeFromSplash() }
+        lifecycleScope.launch {
+            access.state.collect { (notice) ->
+                if (notice == null) {
+                    if (!isFinishing) runStartup { routeFromSplash() }
+                } else {
+                    startupJob?.cancel()
+                    cancelLoginTimers()
+                    errorDialog?.dismiss()
+                    isHomeStarted = false
+                }
+            }
+        }
+    }
+
+    private val access get() = (application as MainApplication).access
+    private var startupJob: Job? = null
+
+    private fun runStartup(action: suspend () -> Unit) {
+        if (access.state.value.notice != null) return
+        startupJob = lifecycleScope.launch { action() }
     }
 
     private suspend fun awaitSplashExit() {
@@ -150,11 +172,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val credential = runCatching { appDependencies.credentialStore.load() }.getOrNull()
+        currentCoroutineContext().ensureActive()
         if (credential == null) {
             openLoginFromSplash()
             return
         }
-        when (val leaseResult = appDependencies.sessionLeaseManager.maintain()) {
+        val leaseResult = appDependencies.sessionLeaseManager.maintain()
+        currentCoroutineContext().ensureActive()
+        when (leaseResult) {
             is SessionLeaseResult.Active -> {
                 appDependencies.sessionKeepAlive.onSessionAvailable(leaseResult.nextCheckAfterMillis)
                 isHomeStarted = true
@@ -167,34 +192,34 @@ class MainActivity : AppCompatActivity() {
             is SessionLeaseResult.Retry -> {
                 awaitSplashExit()
                 showAuthenticationFailure(AuthFailure.Network) {
-                    lifecycleScope.launch { initializeAuthentication() }
+                    runStartup { initializeAuthentication() }
                 }
                 return
             }
         }
 
+        currentCoroutineContext().ensureActive()
         authenticate(credential)
     }
 
-    private fun authenticate(credential: StoredCredential) {
-        lifecycleScope.launch {
-            startLoginTimer()
-            val driver = appDependencies.httpAuthDriver()
-            val result = appDependencies.loginUseCase(driver).resume(credential)
-            cancelLoginTimers()
-            awaitSplashExit()
-            when (result) {
-                is LoginResult.Authenticated -> {
-                    if (isHomeStarted) return@launch
-                    isLoginActivityStarted = true
-                    isHomeStarted = true
-                    appDependencies.sessionKeepAlive.onSessionAvailable()
-                    startActivityWithLock(WidgetNavigation.forward(intent, Intent(this@MainActivity, HomeActivity::class.java)))
-                    finishSplashForHome()
-                }
-                is LoginResult.UserActionRequired -> showAuthenticationFailure(result.failure) { authenticate(credential) }
-                is LoginResult.Failed -> showAuthenticationFailure(result.failure, result.diagnosticSummary) { authenticate(credential) }
+    private suspend fun authenticate(credential: StoredCredential) {
+        startLoginTimer()
+        val driver = appDependencies.httpAuthDriver()
+        val result = appDependencies.loginUseCase(driver).resume(credential)
+        currentCoroutineContext().ensureActive()
+        cancelLoginTimers()
+        awaitSplashExit()
+        when (result) {
+            is LoginResult.Authenticated -> {
+                if (isHomeStarted) return
+                isLoginActivityStarted = true
+                isHomeStarted = true
+                appDependencies.sessionKeepAlive.onSessionAvailable()
+                startActivityWithLock(WidgetNavigation.forward(intent, Intent(this@MainActivity, HomeActivity::class.java)))
+                finishSplashForHome()
             }
+            is LoginResult.UserActionRequired -> showAuthenticationFailure(result.failure) { runStartup { authenticate(credential) } }
+            is LoginResult.Failed -> showAuthenticationFailure(result.failure, result.diagnosticSummary) { runStartup { authenticate(credential) } }
         }
     }
 
@@ -220,7 +245,7 @@ class MainActivity : AppCompatActivity() {
         val notice = LoginFailureNotices.notice(failure, returning = true, responseSummary)
         val dialog = createLoginFailureDialog(
             notice,
-            close = { lifecycleScope.launch { openLoginFromSplash() } },
+            close = { runStartup { openLoginFromSplash() } },
             retry = retry.takeIf { notice.diagnosticSummary != null },
         )
         errorDialog = dialog

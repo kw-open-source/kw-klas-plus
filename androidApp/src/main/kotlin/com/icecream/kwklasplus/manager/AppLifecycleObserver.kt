@@ -8,6 +8,7 @@ import android.os.Bundle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.icecream.kwklasplus.IntentExtras
+import com.icecream.kwklasplus.LaunchGateActivity
 import com.icecream.kwklasplus.LibraryQRWidgetActivity
 import com.icecream.kwklasplus.LinkViewActivity
 import com.icecream.kwklasplus.LoginActivity
@@ -39,6 +40,7 @@ class AppLifecycleObserver(
         val isUnauthenticatedLink = activity is LinkViewActivity &&
             activity.intent.getStringExtra(IntentExtras.SESSION_ID).isNullOrBlank()
         val isExemptHost = activity is LockActivity ||
+            activity is LaunchGateActivity ||
             activity is LibraryQRWidgetActivity ||
             activity is MainActivity ||
             activity is LoginActivity ||

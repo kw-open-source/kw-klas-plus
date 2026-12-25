@@ -126,7 +126,18 @@ final class AuthSessionController: ObservableObject {
         }
     }
 
+    private var startupCancelled = false
+
+    func cancelStartup() {
+        startupCancelled = true
+        startTask?.cancel()
+        cancelLoadingHint()
+        authRuntime.cancelStartup()
+        authRuntime.stopSessionKeepAlive()
+    }
+
     func start() {
+        guard !startupCancelled else { return }
         startTask?.cancel()
         if authRuntime.restoreDemo() {
             WebViewHolder.prepareDemoNetworkRules { [weak self] ready in
@@ -384,6 +395,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     private func handleLoadedCredential(_ credential: StoredCredential?) {
+        guard !startupCancelled else { return }
         if funnelStatusStore.read() == "authenticating" {
             loadAccountIdForLogin()
             return
@@ -407,6 +419,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     private func handleLeaseResult(_ result: SessionLeaseResult, credential: StoredCredential) {
+        guard !startupCancelled else { return }
         if let active = result as? SessionLeaseResultActive {
             enterAuthenticated(initialDelayMillis: active.nextCheckAfterMillis)
             return
@@ -419,6 +432,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     private func handlePrepareResult(_ result: CredentialPreparationResult) {
+        guard !startupCancelled else { return }
         if let success = result as? CredentialPreparationResultSuccess {
             activeCredential = success.credential
             beginHttpLogin(credential: success.credential)
@@ -449,6 +463,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     private func handleLoginResult(_ result: LoginResult) {
+        guard !startupCancelled else { return }
         cancelLoadingHint()
         if result is LoginResultAuthenticated {
             enterAuthenticated(initialDelayMillis: 0)

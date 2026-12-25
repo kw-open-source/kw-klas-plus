@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 
 struct StartupRootView: View {
+    @EnvironmentObject private var access: LaunchAccess
     @Binding var splashVisible: Bool
     @Binding var pendingURL: URL?
     @State private var supportSummary: String?
@@ -93,9 +94,11 @@ struct StartupRootView: View {
                 .preferredColorScheme(lockColorScheme)
         }
         .task {
+            guard access.state.notice == nil else { return }
+            access.controller = controller
             openPendingURL()
             await Task.yield()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, access.state.notice == nil else { return }
             controller.setAppActive(scenePhase == .active)
             controller.start()
             if scenePhase == .active { AcademicReminderHost.shared.foreground() }
