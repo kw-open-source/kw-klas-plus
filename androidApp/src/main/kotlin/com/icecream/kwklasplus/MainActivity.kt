@@ -84,15 +84,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val sharedPreferences = appPreferences
-        val appTheme = sharedPreferences.getString(AppPrefs.APP_THEME, "system")
-        when (appTheme) {
-            "dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-            "light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-            "system" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        }
-
+        AppCompatDelegate.setDefaultNightMode(appNightMode)
         lockPortraitOnPhone()
         lifecycleScope.launch {
             access.state.collect { (notice) ->
