@@ -1,7 +1,7 @@
 import CryptoKit
 import FirebaseCore
 import FirebaseMessaging
-import SafariServices
+import WebKit
 import Shared
 import SwiftUI
 import UserNotifications
@@ -22,7 +22,6 @@ final class NoticeMessaging: NSObject, ObservableObject, NoticePlatform, Messagi
         }
     }
     @Published var registrationError: String?
-    @Published var destination: URL?
     lazy var controller: NoticeController = {
         let dependencies = IosSharedDependencies.companion.create(defaults: .standard, secureStore: nil, cookieStore: nil)
         let value = NoticeController(platform: self, klas: dependencies.klasApiCore)
@@ -49,12 +48,12 @@ final class NoticeMessaging: NSObject, ObservableObject, NoticePlatform, Messagi
     @MainActor func foreground(settings: Bool = false) {
         guard !DemoSession.shared.active, settings || controller.needsSync else { return }
         refreshPermission()
-        Task {
-            if configured && controller.needsSync && !ready {
-                UIApplication.shared.registerForRemoteNotifications()
-            }
-            if !controller.busy { controller.refresh() }
+        if configured && controller.needsSync && !ready {
+            UIApplication.shared.registerForRemoteNotifications()
         }
+        if settings {
+            if !controller.busy { controller.refresh() }
+        } else { controller.resumeSync() }
     }
 
     private var awaitingRegistration = false
@@ -143,7 +142,9 @@ final class NoticeMessaging: NSObject, ObservableObject, NoticePlatform, Messagi
     func saveNotices(json: String) { UserDefaults.standard.set(json, forKey: key) }
 
     static func link(_ info: [AnyHashable: Any]) -> URL? {
-        guard info["gcm.message_id"] != nil, !DemoSession.shared.active else { return nil }
+        guard let id = info["gcm.message_id"] as? String, !id.isEmpty, !DemoSession.shared.active,
+              UserDefaults(suiteName: "com.icecream.kwklasplus.demo")?.bool(forKey: "demo_session_active") != true
+        else { return nil }
         var data = [String: String]()
         for (key, value) in info {
             if let name = key as? String, let text = value as? String { data[name] = text }
@@ -153,20 +154,217 @@ final class NoticeMessaging: NSObject, ObservableObject, NoticePlatform, Messagi
     }
 }
 
-struct NoticeBrowser: UIViewControllerRepresentable {
+struct PublicNotice: Identifiable {
+    let id: String
     let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+    let inApp: Bool
+
+    init?(_ info: [AnyHashable: Any]) {
+        guard let url = NoticeMessaging.link(info), let id = info["gcm.message_id"] as? String else { return nil }
+        self.id = id
+        self.url = url
+        inApp = NoticeLink.shared.inApp(url: url.absoluteString, external: info["external"] as? String == "true")
+    }
 }
 
-struct NoticeNavigation: ViewModifier {
-    @ObservedObject var messaging = NoticeMessaging.shared
-    let unlocked: Bool
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: Binding(get: { unlocked && messaging.destination != nil }, set: {
-            if !$0 { messaging.destination = nil }
-        })) {
-            if let url = messaging.destination { NoticeBrowser(url: url) }
+@MainActor
+final class NoticePresentation: ObservableObject {
+    static let shared = NoticePresentation()
+    @Published private(set) var pending: PublicNotice?
+    weak var player: VideoScreenModel?
+    private var window: UIWindow?
+    private weak var previousWindow: UIWindow?
+    private var presentedID: String?
+    private let openBrowser: (URL, @escaping (Bool) -> Void) -> Void
+    private var leftForBrowser = false
+    private var lastResponse: String?
+    var isReading: Bool { pending != nil }
+
+    init(openBrowser: @escaping (URL, @escaping (Bool) -> Void) -> Void = { url, completion in
+        UIApplication.shared.open(url, completionHandler: completion)
+    }) {
+        self.openBrowser = openBrowser
+    }
+
+    func receive(_ response: UNNotificationResponse) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        receive(response.notification.request.content.userInfo)
+    }
+
+    func receive(_ info: [AnyHashable: Any]) {
+        guard let notice = PublicNotice(info), notice.id != lastResponse else { return }
+        leftForBrowser = false
+        lastResponse = notice.id
+        pending = notice
+    }
+
+    func closeForWidget(_ url: URL) {
+        guard isReading, LibraryQrRouter.isLibraryQrURL(url) || AcademicWidgetRouter.tab(from: url) != nil else { return }
+        close()
+    }
+
+    func handlePhase(_ phase: ScenePhase) {
+        guard let notice = pending, notice.id == presentedID, !notice.inApp else { return }
+        if phase != .active { leftForBrowser = true }
+        if phase == .active && leftForBrowser { close() }
+    }
+
+    func presentIfNeeded(in activatedScene: UIWindowScene? = nil) {
+        guard let notice = pending, notice.id != presentedID else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = activatedScene ?? scenes.first(where: { $0.activationState == .foregroundActive })
+            ?? scenes.first(where: { $0.activationState == .foregroundInactive }) else { return }
+        presentedID = notice.id
+        player?.prepareForPublicNotice()
+        if !notice.inApp {
+            hideReader()
+            openBrowser(notice.url) { opened in
+                guard self.pending?.id == notice.id else { return }
+                if !opened { return self.close() }
+                // iPad 분할 화면 등에서 앱이 비활성화되지 않는 경우도 처리한다.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    if self.pending?.id == notice.id && scene.activationState == .foregroundActive {
+                        self.close()
+                    }
+                }
+            }
+            return
+        }
+        // 잠금 화면이나 기존 모달의 표시 상태를 변경하지 않는다.
+        if window == nil { previousWindow = scene.keyWindow }
+        let host = window ?? UIWindow(windowScene: scene)
+        host.windowLevel = .normal + 1
+        switch UserDefaults.standard.string(forKey: "appTheme") {
+        case "dark": host.overrideUserInterfaceStyle = .dark
+        case "light": host.overrideUserInterfaceStyle = .light
+        default: host.overrideUserInterfaceStyle = .unspecified
+        }
+        host.rootViewController = UIHostingController(rootView: NavigationStack {
+            PublicNoticeScreen(url: notice.url) { [weak self] in self?.close() }
+        }.tint(KlasTheme.primary))
+        window = host
+        host.makeKeyAndVisible()
+    }
+
+    private func hideReader() {
+        window?.isHidden = true
+        window = nil
+        previousWindow?.makeKey()
+        previousWindow = nil
+    }
+
+    func close() {
+        hideReader()
+        leftForBrowser = false
+        presentedID = nil
+        pending = nil
+    }
+}
+
+struct PublicNoticeScreen: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    private let close: (() -> Void)?
+
+    init(url: URL, close: (() -> Void)? = nil) {
+        self.url = url
+        self.close = close
+    }
+
+    @State private var navigation = PublicNoticeReader.Coordinator()
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        PublicNoticeReader(url: url, navigation: navigation)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .background(KlasTheme.background.ignoresSafeArea(.container, edges: .top))
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topLeading) {
+                FloatingWebButton(systemImage: "chevron.left") {
+                    if let view = navigation.view, view.canGoBack { view.goBack() }
+                    else if let close { close() }
+                    else { dismiss() }
+                }
+                .accessibilityLabel("뒤로")
+                .accessibilityIdentifier("floating_web_back")
+                .padding(.leading, 16)
+                .padding(.top, 4)
+            }
+            .overlay(alignment: .topTrailing) {
+                FloatingWebButton(systemImage: "arrow.up.right.square") {
+                    let current = navigation.view?.url
+                    openURL(current.flatMap {
+                        NoticeLink.shared.inApp(url: $0.absoluteString, external: false) ? $0 : nil
+                    } ?? url)
+                }
+                .accessibilityLabel("다른 브라우저로 열기")
+                .accessibilityIdentifier("public_notice_browser")
+                .padding(.trailing, 16)
+                .padding(.top, 4)
+            }
+    }
+}
+
+private struct PublicNoticeReader: UIViewRepresentable {
+    let url: URL
+    let navigation: Coordinator
+
+    func makeCoordinator() -> Coordinator { navigation }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.view = view
+        view.navigationDelegate = context.coordinator
+        view.allowsBackForwardNavigationGestures = true
+        view.load(URLRequest(url: url))
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        weak var view: WKWebView?
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url else { return decisionHandler(.cancel) }
+            if action.targetFrame?.isMainFrame == false { return decisionHandler(.allow) }
+            if NoticeLink.shared.inApp(url: url.absoluteString, external: false) {
+                if action.shouldPerformDownload {
+                    decisionHandler(.cancel)
+                    UIApplication.shared.open(url)
+                } else if action.targetFrame == nil {
+                    decisionHandler(.cancel)
+                    webView.load(action.request)
+                } else { decisionHandler(.allow) }
+                return
+            }
+            decisionHandler(.cancel)
+            if action.navigationType == .linkActivated, url.scheme == "https", url.host != nil,
+               url.user == nil, url.password == nil, url.port == nil {
+                UIApplication.shared.open(url)
+            }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
+            guard response.isForMainFrame, let url = response.response.url,
+                  NoticeLink.shared.inApp(url: url.absoluteString, external: false),
+                  !response.canShowMIMEType || disposition?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("attachment") == true else {
+                return decisionHandler(.allow)
+            }
+            decisionHandler(.cancel)
+            UIApplication.shared.open(url)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let url = webView.url, NoticeLink.shared.inApp(url: url.absoluteString, external: false),
+                  url.lastPathComponent == "notice.jsp" else { return }
+            webView.evaluateJavaScript(KlasWebAutomationScripts.shared.makeNoticeScrollable().reveal())
         }
     }
 }

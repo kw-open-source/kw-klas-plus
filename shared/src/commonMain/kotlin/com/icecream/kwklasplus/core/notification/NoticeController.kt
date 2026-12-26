@@ -28,7 +28,22 @@ internal data class NoticeCache(
     val applied: Set<String> = emptySet(),
     val pending: Set<String> = emptySet(),
     val tokenFingerprint: String? = null,
-)
+) {
+    companion object {
+        fun restore(raw: String?): NoticeCache {
+            if (raw == null) return NoticeCache()
+            return runCatching {
+                val data = Json.parseToJsonElement(raw).jsonObject
+                val saved = Json.decodeFromJsonElement<NoticeCache>(data)
+                // 이전 버전은 수정 알림이 켜져 있으면 기본값이라 저장하지 않았다.
+                val configured = saved.prefs.initialized || saved.prefs.enabled
+                if (configured && data["prefs"]?.jsonObject?.containsKey("updates") == false) {
+                    saved.copy(prefs = saved.prefs.copy(updates = true))
+                } else saved
+            }.getOrElse { NoticeCache() }
+        }
+    }
+}
 
 private class NoticeError(val reason: String) : Exception()
 
@@ -61,12 +76,14 @@ internal class NoticeApi(private val http: HttpClient) {
 
 private const val KEYWORD_RENEWAL_SECONDS = 30L * 24 * 60 * 60
 
+private fun NoticePreferences.renewalDue(now: Long) =
+    enabled && keywords.isNotEmpty() && (renewed <= 0 || now < renewed || now - renewed >= KEYWORD_RENEWAL_SECONDS)
+
 internal suspend fun NoticePreferences.renewKeywords(
     now: Long,
     register: suspend (String) -> NoticeKeyword,
 ): NoticePreferences {
-    if (!enabled || keywords.isEmpty()) return this
-    if (renewed > 0 && now >= renewed && now - renewed < KEYWORD_RENEWAL_SECONDS) return this
+    if (!renewalDue(now)) return this
     return copy(keywords = keywords.map { register(it.keyword) }, renewed = now)
 }
 
@@ -74,16 +91,20 @@ class NoticeController internal constructor(
     private val platform: NoticePlatform,
     private val klas: KlasApiCore,
     private val scope: CoroutineScope,
+    apiFactory: () -> NoticeApi = {
+        NoticeApi(HttpClient {
+            followRedirects = false
+            install(HttpTimeout) { requestTimeoutMillis = 10000 }
+        })
+    },
 ) {
     constructor(platform: NoticePlatform, klas: KlasApiCore) :
         this(platform, klas, CoroutineScope(SupervisorJob() + Dispatchers.Main))
 
-    private val api by lazy { NoticeApi(HttpClient {
-        followRedirects = false
-        install(HttpTimeout) { requestTimeoutMillis = 10000 }
-    }) }
+    private val api by lazy(apiFactory)
+    private var catalogRecovery: Job? = null
     private val mutex = Mutex()
-    private var cache = platform.readNotices()?.let { runCatching { Json.decodeFromString<NoticeCache>(it) }.getOrNull() } ?: NoticeCache()
+    private var cache = NoticeCache.restore(platform.readNotices())
     val prefs get() = cache.prefs
     val categories get() = cache.catalog?.categories.orEmpty()
     val boards get() = cache.catalog?.boards.orEmpty().sortedByDescending { it.boardId in prefs.mine }
@@ -111,8 +132,12 @@ class NoticeController internal constructor(
     private fun update(next: NoticePreferences) = save(cache.copy(prefs = next))
 
     private fun submit(blocking: Boolean = false, block: suspend () -> Unit) {
-        if (DemoSession.active) return
-        scope.launch {
+        enqueue(blocking, block)
+    }
+
+    private fun enqueue(blocking: Boolean, block: suspend () -> Unit): Job? {
+        if (DemoSession.active) return null
+        return scope.launch {
             mutex.withLock {
                 if (DemoSession.active) return@withLock
                 topicFailure = false
@@ -136,18 +161,34 @@ class NoticeController internal constructor(
         }
     }
 
-    fun refresh() = submit(blocking = true) {
+    fun resumeSync() {
+        if (!needsSync || DemoSession.active || busy) return
+        if (prefs.enabled && cache.catalog == null) {
+            if (catalogRecovery?.isActive == true) return
+            catalogRecovery = enqueue(blocking = false) {
+                if (prefs.enabled && cache.catalog == null) refreshCatalog()
+            }
+        } else if (prefs.renewalDue(platform.nowSeconds())) {
+            submit { renewIfDue() }
+        } else if (!syncing && (cache.pending.isNotEmpty() || cache.applied != desiredTopics())) {
+            retry()
+        }
+    }
+
+    fun refresh() = submit(blocking = true) { refreshCatalog() }
+
+    private suspend fun refreshCatalog() {
         if (!prefs.enabled && needsSync) startSync()
         val catalog = runCatching { api.catalog() }.getOrElse {
             error = "게시판을 불러오지 못했어요."
-            cache.catalog ?: return@submit
+            cache.catalog ?: return
         }
         val profile = runCatching {
             val result = klas.request("/std/cps/inqire/AtnlcScreHakjukInfo.do", "{}") as KlasApiResult.Success
             check(result.session == klas.currentSession())
             Json.parseToJsonElement(result.body).jsonObject
         }.getOrNull()
-        if (DemoSession.active) return@submit
+        if (DemoSession.active) return
         val dept = profile?.get("hakgwa")?.jsonPrimitive?.contentOrNull
         val ids = when {
             dept == null -> prefs.mine
@@ -155,8 +196,12 @@ class NoticeController internal constructor(
             else -> catalog.department(dept)
         }
         save(cache.copy(catalog = catalog, prefs = prefs.withDepartment(catalog, ids)))
+        renewIfDue()
+    }
+
+    private suspend fun renewIfDue() {
         val renewed = runCatching { prefs.renewKeywords(platform.nowSeconds(), api::register) }.getOrNull()
-        if (DemoSession.active) return@submit
+        if (DemoSession.active) return
         if (renewed == null) error = "키워드를 갱신하지 못했어요."
         else if (renewed !== prefs) update(renewed)
     }

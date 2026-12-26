@@ -2,12 +2,12 @@ package com.icecream.kwklasplus.notification
 
 import android.app.*
 import android.content.Intent
-import android.net.Uri
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.*
 import com.icecream.kwklasplus.MainActivity
 import com.icecream.kwklasplus.MainApplication
 import com.icecream.kwklasplus.R
+import com.icecream.kwklasplus.VideoPlayerActivity
 import com.icecream.kwklasplus.core.demo.DemoSession
 import com.icecream.kwklasplus.core.notification.*
 import com.icecream.kwklasplus.manager.AppLockManager
@@ -21,7 +21,6 @@ class NoticeMessaging(private val app: MainApplication) : NoticePlatform {
 
     val configured get() = FirebaseApp.getApps(app).isNotEmpty()
     val controller by lazy { NoticeController(this, app.dependencies.klasApiCore) }
-    private var pendingUrl: String? = null
 
     fun install() {
         app.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
@@ -41,18 +40,41 @@ class NoticeMessaging(private val app: MainApplication) : NoticePlatform {
         task.addOnCompleteListener { done(it.isSuccessful) }
     }
 
-    fun capture(intent: Intent) {
-        if (DemoSession.active || !intent.hasExtra("google.message_id")) return
-        pendingUrl = NoticeLink.validate(listOf("v", "event", "boardId", "category", "noticeId", "title", "url", "external")
-            .mapNotNull { key -> intent.getStringExtra(key)?.let { key to it } }.toMap())
+    fun openNotification(activity: Activity, intent: Intent): Boolean {
+        if (DemoSession.active || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 ||
+            intent.getStringExtra("google.message_id").isNullOrBlank()
+        ) return false
+        val data = listOf("v", "event", "boardId", "category", "noticeId", "title", "url", "external")
+            .mapNotNull { key -> intent.getStringExtra(key)?.let { key to it } }.toMap()
+        val url = NoticeLink.validate(data) ?: return false
+        val inApp = NoticeLink.inApp(url, data["external"] == "true")
+        val originalTask = activity.taskId
+        fun open(host: Activity) {
+            if (inApp) {
+                val reader = PublicNoticeActivity.intent(host, url)
+                if (host.isInPictureInPictureMode) {
+                    // PiP에 남은 태스크를 재사용하면 공지가 강의를 덮고 재생이 종료된다.
+                    if (host.taskId != originalTask) {
+                        val started = runCatching {
+                            host.getSystemService(ActivityManager::class.java).appTasks
+                                .firstOrNull { it.taskInfo?.taskId == originalTask }
+                                ?.startActivity(host, reader, null)
+                        }.getOrNull()
+                        if (started != null) return
+                    }
+                    reader.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                }
+                host.startActivity(reader)
+            } else host.openPublicLink(url)
+        }
+        val locked = AppLockManager.isAppLockEnabled(activity) && !AppLockManager.isUnlocked
+        if (locked || !VideoPlayerActivity.deferNoticeUntilResume(originalTask, ::open)) open(activity)
+        return true
     }
 
     fun foreground(activity: Activity) {
         if (DemoSession.active || (AppLockManager.isAppLockEnabled(activity) && !AppLockManager.isUnlocked)) return
-        if (controller.needsSync && configured && !controller.busy) controller.refresh()
-        val url = pendingUrl ?: return
-        pendingUrl = null
-        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        if (controller.needsSync && configured && !controller.busy) controller.resumeSync()
     }
 }
 
@@ -64,15 +86,16 @@ class NoticeService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        val messageId = message.messageId?.takeIf { it.isNotBlank() } ?: return
         val url = NoticeLink.validate(message.data) ?: return
         val content = message.notification ?: return
         mainExecutor.execute {
             if (DemoSession.active || !notices.controller.prefs.enabled) return@execute
             val channel = if (message.data["event"] == "updated") "notice-updated" else "notice"
             val launch = Intent(this, MainActivity::class.java).apply {
-                action = "$packageName.NOTICE.${message.messageId}"
-                putExtra("google.message_id", message.messageId)
+                action = "$packageName.NOTICE.$messageId"
                 message.data.forEach { (key, value) -> putExtra(key, value) }
+                putExtra("google.message_id", messageId)
             }
             val notification = Notification.Builder(this, channel)
                 .setSmallIcon(R.drawable.ic_academic_reminder)

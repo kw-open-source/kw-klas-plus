@@ -79,8 +79,7 @@ class SettingsActivity : AppCompatActivity() {
                         AppLockManager.setAppLockEnabled(this@SettingsActivity, false)
                         Toast.makeText(this@SettingsActivity, "앱 잠금이 비활성화되고 비밀번호가 초기화되었습니다.", Toast.LENGTH_SHORT).show()
                     }
-                    hasPasswordCache = AppLockManager.hasPassword(this@SettingsActivity)
-                    webView.executeWebScript(LegacyWebScripts.appLockSettingChanged(currentAppLockSettings()))
+                    webView.executeWebScript(LegacyWebScripts.appLockSettingChanged(loadAppLockSettings()))
                     webView.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'));", null)
                 } catch (_: Exception) {
                     Toast.makeText(this@SettingsActivity, "앱 잠금 설정을 변경하지 못했어요.", Toast.LENGTH_SHORT).show()
@@ -227,14 +226,17 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     suspend fun loadAppLockSettings(): AppLockSettings {
-        hasPasswordCache = AppLockManager.hasPassword(this)
-        return currentAppLockSettings()
+        val hasPassword = AppLockManager.hasPassword(this)
+        hasPasswordCache = hasPassword
+        return currentAppLockSettings(hasPassword)
     }
 
-    fun currentAppLockSettings(): AppLockSettings = AppLockSettings(
+    fun cachedAppLockSettings(): AppLockSettings? = hasPasswordCache?.let { currentAppLockSettings(it) }
+
+    private fun currentAppLockSettings(hasPassword: Boolean): AppLockSettings = AppLockSettings(
         enabled = AppLockManager.isAppLockEnabled(this),
         biometricEnabled = AppLockManager.isBiometricEnabled(this),
-        hasPassword = checkNotNull(hasPasswordCache),
+        hasPassword = hasPassword,
     )
     override fun onDestroy() {
         webSurface?.dispose()
@@ -387,7 +389,7 @@ class SettingsBridgeDelegate(private val activity: SettingsActivity) {
 
     suspend fun loadAppLockSettings(): String = activity.loadAppLockSettings().toLegacyJson()
 
-    fun getAppLockSettings(): String {
-        return activity.currentAppLockSettings().toLegacyJson()
+    fun getAppLockSettings(): String? {
+        return activity.cachedAppLockSettings()?.toLegacyJson()
     }
 }

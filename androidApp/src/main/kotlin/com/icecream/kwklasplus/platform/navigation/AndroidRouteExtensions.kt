@@ -3,19 +3,26 @@ package com.icecream.kwklasplus.platform.navigation
 import android.app.Activity
 import com.icecream.kwklasplus.appDependencies
 import com.icecream.kwklasplus.core.navigation.AppRouteFactory
+import com.icecream.kwklasplus.core.notification.NoticeLink
+import com.icecream.kwklasplus.notification.PublicNoticeActivity
 import com.icecream.kwklasplus.core.platform.PlatformActionResult
 import com.icecream.kwklasplus.core.security.SecretValue
 
 private val routeFactory = AppRouteFactory()
 
-fun Activity.openWebRoute(url: String, session: String?): PlatformActionResult {
+fun Activity.openWebRoute(url: String, session: String?, fromNoticeList: Boolean = false): PlatformActionResult {
     if (com.icecream.kwklasplus.core.demo.DemoSession.active && com.icecream.kwklasplus.core.demo.DemoWebScripts.isSchoolUrl(url)) {
         android.widget.Toast.makeText(this, "데모 모드에서는 학교 페이지를 사용할 수 없어요.", android.widget.Toast.LENGTH_LONG).show()
         return PlatformActionResult.Failed("demo_school_page_unavailable")
     }
-    return appDependencies.routeNavigator(this).open(
-        routeFactory.web(url, session?.takeIf(String::isNotBlank)?.let(SecretValue::of)),
-    )
+    val route = routeFactory.web(url, session?.takeIf(String::isNotBlank)?.let(SecretValue::of))
+    if (route is com.icecream.kwklasplus.core.navigation.AppRouteResolution.Accepted &&
+        NoticeLink.isArticle(url, fromNoticeList)
+    ) {
+        return runCatching { startActivity(PublicNoticeActivity.intent(this, url)) }
+            .fold({ PlatformActionResult.Success }, { PlatformActionResult.Failed("app_route_launch_failed") })
+    }
+    return appDependencies.routeNavigator(this).open(route)
 }
 
 fun Activity.openLectureRoute(

@@ -82,6 +82,14 @@ import com.icecream.kwklasplus.core.web.WebScript
 import com.icecream.kwklasplus.ui.theme.KlasPlusTheme
 import kotlinx.coroutines.launch
 
+internal class DeferredNotice(
+    val taskId: Int,
+    private val requestedAt: Long,
+    val open: (android.app.Activity) -> Unit,
+) {
+    fun isFresh(now: Long = SystemClock.elapsedRealtime()) = now - requestedAt in 0L until 5_000L
+}
+
 class VideoPlayerActivity : AppCompatActivity() {
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
@@ -162,6 +170,34 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     companion object {
         private val playbackGate = SingleLecturePlayback<VideoPlayerActivity>()
+
+        private var lastPlayer = java.lang.ref.WeakReference<VideoPlayerActivity>(null)
+        private var waitingForResume: DeferredNotice? = null
+
+        internal fun cancelWaitingNotice() {
+            waitingForResume = null
+        }
+
+        internal fun trackForeground(activity: android.app.Activity) {
+            val player = activity as? VideoPlayerActivity
+            lastPlayer = java.lang.ref.WeakReference(player)
+            val notice = waitingForResume ?: return
+            if (!notice.isFresh()) return cancelWaitingNotice()
+            if (activity.taskId != notice.taskId) return
+            waitingForResume = null
+            if (player != null) player.pendingNotice = notice else notice.open(activity)
+        }
+
+        internal fun deferNoticeUntilResume(task: Int, open: (android.app.Activity) -> Unit): Boolean {
+            val player = playbackGate.owner ?: return false
+            if (player.taskId != task || !player.ownsPlayback() || !player.isPlaying || !player.isPlayerVisible ||
+                player.isFinishing || player.isDestroyed || player.isPipPresentation || player.isInPictureInPictureMode ||
+                !player.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED) || lastPlayer.get() !== player
+            ) return false
+            waitingForResume = DeferredNotice(task, SystemClock.elapsedRealtime(), open)
+            return true
+        }
+
         private const val REQUEST_PLAY = 0
         private const val REQUEST_PAUSE = 1
         private const val REQUEST_FORWARD = 2
@@ -684,7 +720,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun startPIP() {
-        if (!isPlayerVisible) return
+        requestPip(showFailure = true)
+    }
+
+    private fun requestPip(showFailure: Boolean): Boolean {
+        if (!isPlayerVisible) return false
         if (
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             !isInPictureInPictureMode
@@ -741,12 +781,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             )
 
             val result = appDependencies.pictureInPicture(this).enterNow(pictureInPictureState(), actions, pipSourceRect, closePipAction())
-            if (result !is PlatformActionResult.Success) {
-                isPipPresentation = false
-                if (fullscreenView != null) showController()
-                Toast.makeText(this, "PIP를 시작하지 못했습니다. 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
-            }
+            if (result is PlatformActionResult.Success) return true
+            isPipPresentation = false
+            if (fullscreenView != null) showController()
+            if (showFailure) Toast.makeText(this, "PIP를 시작하지 못했습니다. 다시 시도해주세요.", Toast.LENGTH_SHORT).show()
         }
+        return false
     }
 
     private fun capturePipSourceRect() {
@@ -816,7 +856,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         appDependencies.pictureInPicture(this).update(
             state = pictureInPictureState(),
             actions = actions,
-            autoEnterEnabled = isPlayerVisible,
+            autoEnterEnabled = isPlayerVisible && isPlaying,
             sourceRectHint = pipSourceRect,
             closeAction = closePipAction(),
         )
@@ -884,6 +924,33 @@ class VideoPlayerActivity : AppCompatActivity() {
         VideoWebView.executeWebScript(PlayerWebScripts.setControllerVisible(true))
     }
 
+    private var pendingNotice: DeferredNotice? = null
+    private val noticeFallback = Runnable { openPendingNotice() }
+
+    private fun openPendingNotice() {
+        val notice = pendingNotice ?: return
+        pendingNotice = null
+        window.decorView.removeCallbacks(noticeFallback)
+        if (notice.isFresh()) notice.open(this)
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        resumePendingNotice { requestPip(showFailure = false) }
+    }
+
+    internal fun resumePendingNotice(enterPip: () -> Boolean) {
+        val notice = pendingNotice ?: return
+        if (!notice.isFresh()) {
+            pendingNotice = null
+            return
+        }
+        if (!isPlaying || !ownsPlayback() || isInPictureInPictureMode) return openPendingNotice()
+        if (!enterPip()) return openPendingNotice()
+        // 진입 요청은 수락됐지만 전환 완료 콜백이 오지 않는 경우에만 대비한다.
+        window.decorView.postDelayed(noticeFallback, 1000)
+    }
+
     override fun onResume() {
         super.onResume()
         pipPlaybackLifecycle.onResumed(isInPictureInPictureMode)
@@ -893,6 +960,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        pendingNotice = null
+        window.decorView.removeCallbacks(noticeFallback)
         super.onStop()
         if (pipPlaybackLifecycle.shouldCloseOnStop(
                 interactive = getSystemService(PowerManager::class.java).isInteractive,
@@ -913,6 +982,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             isPipPresentation = true
             hideController()
             updatePipActions()
+            if (pendingNotice != null) window.decorView.post { openPendingNotice() }
         }
     }
 
@@ -938,6 +1008,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        window.decorView.removeCallbacks(noticeFallback)
+        pendingNotice = null
         replacementDialog?.dismiss()
         val completion = playbackStopped
         playbackGate.release(this)
@@ -959,11 +1031,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!isPlayerVisible || isInPictureInPictureMode) return
+        if (!isPlayerVisible || !isPlaying || isInPictureInPictureMode) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             updatePipActions()
         } else {
-            startPIP()
+            requestPip(showFailure = false)
         }
     }
 

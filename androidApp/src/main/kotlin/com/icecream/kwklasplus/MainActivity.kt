@@ -49,7 +49,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) (application as MainApplication).notices.capture(intent)
+        if (savedInstanceState == null && (application as MainApplication).notices.openNotification(this, intent)) {
+            finish()
+            return
+        }
         if (savedInstanceState != null) {
             entranceFinished.complete(Unit)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -81,15 +84,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val sharedPreferences = appPreferences
-        val appTheme = sharedPreferences.getString(AppPrefs.APP_THEME, "system")
-        when (appTheme) {
-            "dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-            "light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-            "system" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        }
-
+        AppCompatDelegate.setDefaultNightMode(appNightMode)
         lockPortraitOnPhone()
         lifecycleScope.launch {
             access.state.collect { (notice) ->
@@ -125,7 +120,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun routeFromSplash() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
             awaitSplashExit()
-            startActivity(Intent(this, HomeActivity::class.java))
+            startActivity(WidgetNavigation.homeIntent(this, intent, reuseHome = true))
             finishSplashForHome()
             return
         }
@@ -184,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                 appDependencies.sessionKeepAlive.onSessionAvailable(leaseResult.nextCheckAfterMillis)
                 isHomeStarted = true
                 awaitSplashExit()
-                startActivity(WidgetNavigation.forward(intent, Intent(this, HomeActivity::class.java)))
+                startActivity(WidgetNavigation.homeIntent(this, intent, reuseHome = true))
                 finishSplashForHome()
                 return
             }
@@ -215,7 +210,7 @@ class MainActivity : AppCompatActivity() {
                 isLoginActivityStarted = true
                 isHomeStarted = true
                 appDependencies.sessionKeepAlive.onSessionAvailable()
-                startActivityWithLock(WidgetNavigation.forward(intent, Intent(this@MainActivity, HomeActivity::class.java)))
+                startActivityWithLock(WidgetNavigation.homeIntent(this, intent, reuseHome = false))
                 finishSplashForHome()
             }
             is LoginResult.UserActionRequired -> showAuthenticationFailure(result.failure) { runStartup { authenticate(credential) } }

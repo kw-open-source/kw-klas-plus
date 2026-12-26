@@ -421,6 +421,16 @@ final class VideoScreenModel: ObservableObject {
         dismiss?()
     }
 
+    func prepareForPublicNotice() {
+        guard isPlayerVisible, uiState.isPlaying, !isInPictureInPicture, isPictureInPictureSupported else { return }
+        // 실제 전환을 확인한 뒤에만 기존 플레이어를 닫는다.
+        evaluateVideo(PlayerWebScripts.shared.enterPictureInPicture())
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            self?.refreshPictureInPictureMode()
+        }
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         if phase == .active {
             refreshPictureInPictureMode()
@@ -730,12 +740,14 @@ struct VideoView: View {
         .onAppear {
             model.videoHolder.webView.alpha = 1
             model.start()
+            NoticePresentation.shared.player = model
             model.coordinator.isVideoScreenPresented = true
             model.onDismissRequested = {
                 dismiss()
             }
         }
         .onDisappear {
+            if NoticePresentation.shared.player === model { NoticePresentation.shared.player = nil }
             model.videoHolder.webView.alpha = 0
             model.coordinator.isVideoScreenPresented = false
             model.onDismissRequested = nil

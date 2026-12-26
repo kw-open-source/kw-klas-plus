@@ -44,7 +44,7 @@ internal class LaunchAccess : Application.ActivityLifecycleCallbacks {
     }
 
     private fun cover(activity: Activity) {
-        if (activity is LaunchGateActivity ||
+        if (activity is LaunchGateActivity || activity is com.icecream.kwklasplus.notification.PublicNoticeActivity ||
             activity.isFinishing || activity.isDestroyed) return
         activity.startActivity(Intent(activity, LaunchGateActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))

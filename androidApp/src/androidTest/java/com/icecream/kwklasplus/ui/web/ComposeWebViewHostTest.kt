@@ -7,16 +7,42 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import com.icecream.kwklasplus.notification.PublicNoticeViewer
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.icecream.kwklasplus.ui.theme.KlasPlusTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class ComposeWebViewHostTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun noticeBrowserButtonOverlaysBottomEndWhileLoadingInDarkMode() {
+        var opened = 0
+        composeRule.setContent {
+            val context = LocalContext.current
+            val webView = remember { WebView(context) }
+            KlasPlusTheme(darkTheme = true) {
+                PublicNoticeViewer(webView, isLoading = true) { opened++ }
+            }
+        }
+        composeRule.onNodeWithContentDescription("뒤로").assertDoesNotExist()
+        val webBounds = composeRule.onNodeWithTag("compose_web_view").getUnclippedBoundsInRoot()
+        val browserButton = composeRule.onNodeWithContentDescription("다른 브라우저로 열기").assertIsDisplayed()
+        val buttonBounds = browserButton.getUnclippedBoundsInRoot()
+        assertTrue(buttonBounds.left >= (webBounds.left + webBounds.right) / 2)
+        assertTrue(buttonBounds.top >= (webBounds.top + webBounds.bottom) / 2)
+        assertTrue(buttonBounds.bottom <= webBounds.bottom)
+        browserButton.performClick()
+        assertEquals(1, opened)
+    }
 
     @Test
     fun hostsExistingWebViewAndCoversItWhileLoading() {

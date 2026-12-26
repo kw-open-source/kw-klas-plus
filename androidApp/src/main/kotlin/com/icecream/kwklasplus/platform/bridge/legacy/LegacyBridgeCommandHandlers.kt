@@ -135,7 +135,8 @@ class SettingsLegacyBridgeCommandHandler(
                 command.methodId == BridgeMethodId.SETTINGS_GET_APP_LOCK_SETTINGS &&
                 result is BridgeHandlerResult.Success
             ) {
-                BridgeHandlerResult.Success(BridgeValue.Text(delegate.getAppLockSettings()))
+                delegate.getAppLockSettings()?.let { BridgeHandlerResult.Success(BridgeValue.Text(it)) }
+                    ?: BridgeHandlerResult.Failure(BridgeErrorCode.ASYNC_METHOD_REQUIRED)
             } else {
                 result
             }

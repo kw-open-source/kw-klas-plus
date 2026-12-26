@@ -1,5 +1,19 @@
 package com.icecream.kwklasplus
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.coroutineScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+internal fun Lifecycle.startHomeTimeout(timeoutMillis: Long = 20_000, onTimeout: () -> Unit) =
+    coroutineScope.launch {
+        repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(timeoutMillis)
+            onTimeout()
+        }
+    }
+
 internal class HomeEntryReadiness {
     private var generation = 0L
     private var documentFinished = false
