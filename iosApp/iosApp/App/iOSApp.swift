@@ -64,6 +64,7 @@ private struct LaunchHostView: View {
                 skipsLaunchSplash = true
             }
             pendingURL = url
+            notices.closeForWidget(url)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { event in
             if let scene = event.object as? UIWindowScene { notices.presentIfNeeded(in: scene) }
