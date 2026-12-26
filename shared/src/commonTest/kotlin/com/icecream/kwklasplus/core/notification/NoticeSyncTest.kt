@@ -20,7 +20,7 @@ class NoticeSyncTest {
         NoticeCategory("유형$it", "notice-kw-$it", "notice-kw-$it-updated", false)
     }
     private val catalog = NoticeCatalog(listOf(NoticeBoard("kw", "전체", "main", categories = categories)))
-    private val initial = NoticeCache(NoticePreferences(enabled = true, initialized = true), catalog)
+    private val initial = NoticeCache(NoticePreferences(enabled = true, initialized = true, updates = true), catalog)
     private val http = HttpClient(MockEngine { error("unexpected network request") })
     private val klas = KlasApiCore(http, { null }, { KlasUserAgent.fromPlatform("test") })
     private val platform = DeferredTopics(initial)
