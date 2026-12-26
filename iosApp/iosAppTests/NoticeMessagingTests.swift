@@ -5,6 +5,32 @@ import XCTest
 
 final class NoticeMessagingTests: XCTestCase {
     @MainActor
+    func testWidgetDismissesPendingOrVisiblePushWithoutReplayingIt() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let original = try XCTUnwrap(scene.keyWindow)
+        let presentation = NoticePresentation()
+        defer { presentation.close() }
+        for url in [LibraryQrRouter.qrURL, AcademicWidgetRouter.calendarURL, AcademicWidgetRouter.timetableURL] {
+            let info = ["v": "1", "event": "new", "category": "", "boardId": "kw", "noticeId": "123",
+                        "title": "공지", "url": "https://www.kw.ac.kr/ko/life/notice.jsp", "external": "false",
+                        "gcm.message_id": url.absoluteString]
+            presentation.receive(info)
+            if url != AcademicWidgetRouter.timetableURL {
+                presentation.presentIfNeeded(in: scene)
+                XCTAssertFalse(scene.keyWindow === original)
+            }
+            presentation.closeForWidget(URL(string: "kwklasplus://widget/unknown")!)
+            XCTAssertTrue(presentation.isReading)
+            presentation.closeForWidget(url)
+            XCTAssertFalse(presentation.isReading)
+            XCTAssertTrue(scene.keyWindow === original)
+            presentation.receive(info)
+            XCTAssertFalse(presentation.isReading)
+        }
+    }
+
+    @MainActor
     func testReaderSurvivesReactivationAndDoesNotReplayAfterClose() throws {
         let info = ["v": "1", "event": "new", "category": "", "boardId": "kw", "noticeId": "123",
                     "title": "공지", "url": "https://www.kw.ac.kr/ko/life/notice.jsp", "external": "false",
