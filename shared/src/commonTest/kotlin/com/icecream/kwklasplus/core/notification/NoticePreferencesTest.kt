@@ -15,15 +15,16 @@ class NoticePreferencesTest {
     @Test fun optInAndUpdates() {
         assertTrue(initial.topics(catalog).isEmpty())
         val on = initial.copy(enabled = true)
-        assertEquals(setOf(academic.topic, academic.updatedTopic, "notice-ce", "notice-aicon"), on.topics(catalog))
-        assertFalse(academic.updatedTopic in on.copy(updates = false).topics(catalog))
+        assertFalse(on.updates)
+        assertEquals(setOf(academic.topic, "notice-ce", "notice-aicon"), on.topics(catalog))
+        assertTrue(academic.updatedTopic in on.copy(updates = true).topics(catalog))
         assertTrue(on.copy(selected = emptySet()).topics(catalog).isEmpty())
     }
 
     @Test fun keywordsFollowBoardsUnlessCustomized() {
         val on = initial.copy(enabled = true, selected = initial.selected + "ei", keywords = listOf(NoticeKeyword("장학", "notice-q-test")))
         assertTrue("notice-q-test-ce" in on.topics(catalog))
-        assertEquals(setOf("notice-ei", academic.topic, academic.updatedTopic, "notice-q-test-ei", "notice-q-test-kw"),
+        assertEquals(setOf("notice-ei", academic.topic, "notice-q-test-ei", "notice-q-test-kw"),
             on.withDepartment(catalog, emptySet()).topics(catalog))
         assertFalse("notice-q-test-ce" in on.copy(customScope = setOf("kw")).topics(catalog))
     }

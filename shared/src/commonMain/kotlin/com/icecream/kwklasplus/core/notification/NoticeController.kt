@@ -28,7 +28,22 @@ internal data class NoticeCache(
     val applied: Set<String> = emptySet(),
     val pending: Set<String> = emptySet(),
     val tokenFingerprint: String? = null,
-)
+) {
+    companion object {
+        fun restore(raw: String?): NoticeCache {
+            if (raw == null) return NoticeCache()
+            return runCatching {
+                val data = Json.parseToJsonElement(raw).jsonObject
+                val saved = Json.decodeFromJsonElement<NoticeCache>(data)
+                // 이전 버전은 수정 알림이 켜져 있으면 기본값이라 저장하지 않았다.
+                val configured = saved.prefs.initialized || saved.prefs.enabled
+                if (configured && data["prefs"]?.jsonObject?.containsKey("updates") == false) {
+                    saved.copy(prefs = saved.prefs.copy(updates = true))
+                } else saved
+            }.getOrElse { NoticeCache() }
+        }
+    }
+}
 
 private class NoticeError(val reason: String) : Exception()
 
@@ -89,7 +104,7 @@ class NoticeController internal constructor(
     private val api by lazy(apiFactory)
     private var catalogRecovery: Job? = null
     private val mutex = Mutex()
-    private var cache = platform.readNotices()?.let { runCatching { Json.decodeFromString<NoticeCache>(it) }.getOrNull() } ?: NoticeCache()
+    private var cache = NoticeCache.restore(platform.readNotices())
     val prefs get() = cache.prefs
     val categories get() = cache.catalog?.categories.orEmpty()
     val boards get() = cache.catalog?.boards.orEmpty().sortedByDescending { it.boardId in prefs.mine }
