@@ -7,12 +7,71 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.icecream.kwklasplus.core.demo.DemoSession
+import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
 import com.icecream.kwklasplus.widget.WidgetNavigation
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
 class HomeRestorationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun repeatedWidgetAndReminderEntriesResumeTheSameHome() {
+        val prefs = instrumentation.targetContext.demoPreferences
+        val previous = prefs.getString(LoginFunnelStatus.KEY, null)
+        assertTrue(DemoSession.begin("0000000000", "KlasplusDemo!123"))
+        try {
+            prefs.edit().putString(LoginFunnelStatus.KEY, LoginFunnelStatus.COMPLETE).apply()
+            val launch = Intent(instrumentation.targetContext, HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val home = instrumentation.startActivitySync(launch) as HomeActivity
+            val resumed = LinkedBlockingQueue<HomeActivity>()
+            val callback = ActivityLifecycleCallback { activity, stage ->
+                if (activity is HomeActivity && stage == Stage.RESUMED) resumed.add(activity)
+            }
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            monitor.addLifecycleCallback(callback)
+            try {
+                for (uri in listOf("klasplus://widget/calendar", "kwklasplus-internal://notification/123")) {
+                    instrumentation.runOnMainSync {
+                        home.startActivity(Intent(home, MainActivity::class.java).setData(Uri.parse(uri)))
+                    }
+                    assertSame(home, resumed.poll(30, TimeUnit.SECONDS))
+                    instrumentation.waitForIdleSync()
+                }
+            } finally {
+                monitor.removeLifecycleCallback(callback)
+                instrumentation.runOnMainSync { home.finish() }
+                instrumentation.waitForIdleSync()
+            }
+        } finally {
+            prefs.edit().putString(LoginFunnelStatus.KEY, previous).apply()
+            DemoSession.end()
+        }
+    }
+
+    @Test fun widgetAndReminderReuseHomeOnlyForAnExistingSession() {
+        val context = instrumentation.targetContext
+        val calendar = Uri.parse("klasplus://widget/calendar")
+        val reminder = Uri.parse("kwklasplus-internal://notification/123")
+        for (uri in listOf(calendar, reminder)) {
+            val source = Intent().setData(uri)
+            val home = WidgetNavigation.homeIntent(context, source, reuseHome = true)
+            assertEquals(HomeActivity::class.java.name, home.component?.className)
+            assertTrue(home.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
+            assertTrue(home.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
+            assertEquals(if (uri == calendar) calendar else null, home.data)
+            val fresh = WidgetNavigation.homeIntent(context, source, reuseHome = false)
+            assertTrue(fresh.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
+            assertEquals(0, fresh.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            assertEquals(home.data, fresh.data)
+        }
+    }
 
     @Test fun homeTimeoutWaitsForVisibleActivity() {
         val owner = object : LifecycleOwner {
