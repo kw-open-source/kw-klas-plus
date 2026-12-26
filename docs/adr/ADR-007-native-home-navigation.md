@@ -26,3 +26,5 @@ iOS 18 이상 시스템 탭 컨테이너의 롤백은 `HomeView`가 모든 OS에
 Android 빌드 38과 iOS 빌드 10부터 세 번째 탭은 `notice`이며 학기 쿼리 없이 `/notice`를 연다. 알림 설정은 [ADR-018](ADR-018-public-notice-push.md)을 따른다.
 
 시간표와 캘린더는 `/timetableTab`의 두 보기로 통합한다. 일반 진입 시 웹이 마지막 보기를 복원한다. 선택된 시간표 탭을 다시 누르면 웹에서 보기를 전환한다. 위젯은 `mode=timetable` 또는 `mode=calendar`를 지정해 마지막 보기보다 우선한다. 위젯의 URI와 기존 앱의 `/calendar` 경로는 호환성을 위해 유지한다. 이미지 공유와 저장의 브리지·파일 처리 경계는 [아키텍처](../ARCHITECTURE.md#native--web-callback)를 따른다.
+
+Android에서 위젯이나 마감 알림으로 홈에 진입하면 홈 위의 화면을 닫고 기존 홈에 요청을 전달한다. 재로그인 직후에는 이전 세션의 WebView가 남지 않도록 홈을 새로 만든다.

@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun routeFromSplash() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
             awaitSplashExit()
-            startActivity(Intent(this, HomeActivity::class.java))
+            startActivity(WidgetNavigation.homeIntent(this, intent, reuseHome = true))
             finishSplashForHome()
             return
         }
@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                 appDependencies.sessionKeepAlive.onSessionAvailable(leaseResult.nextCheckAfterMillis)
                 isHomeStarted = true
                 awaitSplashExit()
-                startActivity(WidgetNavigation.forward(intent, Intent(this, HomeActivity::class.java)))
+                startActivity(WidgetNavigation.homeIntent(this, intent, reuseHome = true))
                 finishSplashForHome()
                 return
             }
@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity() {
                 isLoginActivityStarted = true
                 isHomeStarted = true
                 appDependencies.sessionKeepAlive.onSessionAvailable()
-                startActivityWithLock(WidgetNavigation.forward(intent, Intent(this@MainActivity, HomeActivity::class.java)))
+                startActivityWithLock(WidgetNavigation.homeIntent(this, intent, reuseHome = false))
                 finishSplashForHome()
             }
             is LoginResult.UserActionRequired -> showAuthenticationFailure(result.failure) { runStartup { authenticate(credential) } }
