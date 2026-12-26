@@ -1,5 +1,7 @@
 package com.icecream.kwklasplus.core.notification
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -42,7 +44,9 @@ data class NoticeKeyword(val keyword: String, val topicPrefix: String)
 data class NoticePreferences(
     val initialized: Boolean = false,
     val enabled: Boolean = false,
-    val updates: Boolean = true,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault
+    val updates: Boolean = false,
     val selected: Set<String> = emptySet(),
     val mine: Set<String> = emptySet(),
     val keywords: List<NoticeKeyword> = emptyList(),
