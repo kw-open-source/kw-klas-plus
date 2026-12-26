@@ -198,6 +198,11 @@ final class NoticePresentation: ObservableObject {
         pending = notice
     }
 
+    func closeForWidget(_ url: URL) {
+        guard isReading, LibraryQrRouter.isLibraryQrURL(url) || AcademicWidgetRouter.tab(from: url) != nil else { return }
+        close()
+    }
+
     func handlePhase(_ phase: ScenePhase) {
         guard let notice = pending, notice.id == presentedID, !notice.inApp else { return }
         if phase != .active { leftForBrowser = true }
