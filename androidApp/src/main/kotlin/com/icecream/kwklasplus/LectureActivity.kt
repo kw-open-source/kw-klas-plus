@@ -145,8 +145,8 @@ class LectureActivity : AppCompatActivity() {
         uiWebView = AppWebView(this)
         val uiSurface = AndroidWebSurface(uiWebView).also(webSurfaces::add)
         uiWebView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true
         )
         bridgeMessageAdapters += AndroidBridgeMessageAdapter(
@@ -206,8 +206,8 @@ class LectureActivity : AppCompatActivity() {
             }
         }
         webView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             transparentBackground = false,
             disableScrollBars = false
@@ -218,7 +218,6 @@ class LectureActivity : AppCompatActivity() {
             lifecycleScope,
             LectureLegacyBridgeCommandHandler(bridgeDelegate),
         ).also { it.install() }
-        webView.loadUrl(AppUrls.KLAS_FRAME)
         appDependencies.fileTransfer(this).attachTo(webView)
 
         scrollView.isEnabled = false
@@ -232,23 +231,22 @@ class LectureActivity : AppCompatActivity() {
         webView.webViewClient = object : AndroidWebSurfaceClient(klasSurface) {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return super.shouldOverrideUrlLoading(view, request)
                 val url = request.url.toString()
 
+                if (super.shouldOverrideUrlLoading(view, request)) return true
                 if (url.contains("LctrumHomeStdPage.do")) {
                     webView.visibility = View.GONE
                     scrollView.visibility = View.VISIBLE
                     isShowingKLAS = false
                 }
 
-                if (!url.isTrustedAppWebUrl()) {
-                    openValidatedExternalDestination(url)
-                    return true
-                }
                 return false
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
+                if (!url.isTrustedAppWebUrl()) return
                 if (url.contains("OnlineCntntsStdPage.do")) {
                     webView.executeWebScript(LegacyWebScripts.setLocalStorage("selectYearhakgi", yearHakgi))
                     webView.executeWebScript(LegacyWebScripts.setLocalStorage("selectSubj", subjID))
@@ -269,6 +267,7 @@ class LectureActivity : AppCompatActivity() {
                 }
             }
         }
+        webView.loadUrl(AppUrls.KLAS_FRAME)
 
         webView.webChromeClient = object : WebChromeClient() {
             private var customView: View? = null

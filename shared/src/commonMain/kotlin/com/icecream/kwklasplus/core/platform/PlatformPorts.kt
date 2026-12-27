@@ -56,6 +56,8 @@ fun interface PlatformCapabilities {
 sealed interface ExternalDestination {
     data class Web(val url: String) : ExternalDestination
     data class Email(val address: String) : ExternalDestination
+    data class Sms(val number: String) : ExternalDestination
+    data class Geo(val location: String) : ExternalDestination
     data class Telephone(val number: String) : ExternalDestination
     data class PlatformUri(val uri: String) : ExternalDestination
 }

@@ -19,7 +19,7 @@ final class TaskScreenModel: ObservableObject {
         self.yearSemester = yearSemester
         self.coordinator = coordinator
         self.holder = WebViewHolder()
-        let url = ProductWebUrls.shared.task(path: path)
+        guard let url = ProductWebUrls.shared.task(path: path) else { return }
         if url.contains("OnlineCntntsStdPage.do") {
             coordinator.openOnlineLectureList(subjectId: subjectId, yearSemester: yearSemester, replacingCurrent: true)
             return

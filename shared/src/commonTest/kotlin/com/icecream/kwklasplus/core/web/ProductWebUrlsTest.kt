@@ -7,6 +7,21 @@ import kotlin.test.assertEquals
 
 class ProductWebUrlsTest {
     @Test
+    fun termCannotChangeScheduleMode() {
+        assertEquals(
+            "${KlasUrls.KLAS_PLUS_BASE}/timetableTab?yearHakgi=2026,1%26mode%3Dx&mode=calendar",
+            ProductWebUrls.scheduleEntry("calendar", "2026,1&mode=x"),
+        )
+    }
+
+    @Test
+    fun rejectsInvalidTaskPaths() {
+        for (path in listOf("@other.test", ".other.test", "//other.test", "/\\other", "/x\n")) {
+            kotlin.test.assertNull(ProductWebUrls.task(path))
+        }
+    }
+
+    @Test
     fun widgetTargetsOverrideSavedScheduleMode() {
         for (mode in listOf("calendar", "timetable")) {
             assertEquals(

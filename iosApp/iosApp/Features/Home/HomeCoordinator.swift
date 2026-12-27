@@ -111,7 +111,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     private let routeFactory = AppRouteFactory(
-        webPolicy: ExternalNavigationPolicy(maximumLength: 2048)
+        webPolicy: ExternalNavigationPolicy(allowAndroidLinks: false, maximumLength: 2048)
     )
     private let navigator = IosExternalNavigator.companion.system()
     private static let dateTimeFormatter: DateFormatter = {

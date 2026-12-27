@@ -81,12 +81,7 @@ class TaskViewActivity : AppCompatActivity() {
         lockPortraitOnPhone()
 
         val url = intent.getStringExtra("url")?.let {
-            val sanitizedUrl = AppUrls.KLAS_BASE + Uri.parse(it).toString()
-            if (URLUtil.isValidUrl(sanitizedUrl)) {
-                sanitizedUrl
-            } else {
-                null
-            }
+            com.icecream.kwklasplus.core.web.ProductWebUrls.task(it)
         } ?: run {
             Toast.makeText(this, "Invalid URL", Toast.LENGTH_SHORT).show()
             finish()
@@ -118,8 +113,8 @@ class TaskViewActivity : AppCompatActivity() {
         }
 
         webView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             transparentBackground = false,
             disableScrollBars = false
@@ -141,9 +136,10 @@ class TaskViewActivity : AppCompatActivity() {
             isOpenVideoAcitivity = true
             finish()
             openVideoRoute(subj, yearHakgi, sessionId)
+            return
         }
 
-        webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface)) {
+        webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface), allowMessagingAndMaps = true) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 showLoading()
@@ -156,9 +152,10 @@ class TaskViewActivity : AppCompatActivity() {
             @SuppressLint("SuspiciousIndentation")
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
-                webView.executeWebScript(KlasWebAutomationScripts.styleContentPage())
                 swipeLayout.isRefreshing = false
                 hideLoading()
+                if (!url.isTrustedAppWebUrl()) return
+                webView.executeWebScript(KlasWebAutomationScripts.styleContentPage())
 
                 if (!isScriptExecuted) {
                     isScriptExecuted = true
@@ -178,24 +175,10 @@ class TaskViewActivity : AppCompatActivity() {
             }
 
             override fun shouldOverrideUrlLoading(webView: WebView, webResourceRequest: WebResourceRequest): Boolean {
-                val uri = webResourceRequest.url.toString()
-                if (uri.startsWith("sms:") || uri.startsWith("tel:") || uri.startsWith(MailTo.MAILTO_SCHEME) || uri.startsWith("geo:")) {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                    if (intent.resolveActivity(webView.context.packageManager) != null) {
-                        webView.context.startActivity(intent)
-                    }
-                    return true
-                }
-                
-                if (uri.startsWith("http:") || uri.startsWith("https:")) {
-                    if (uri.isTrustedAppWebUrl()) {
-                        return false
-                    } else {
-                        openValidatedExternalDestination(uri)
-                        return true
-                    }
-                }
-                return false
+                if (!webResourceRequest.isForMainFrame) return super.shouldOverrideUrlLoading(webView, webResourceRequest)
+                val blocked = super.shouldOverrideUrlLoading(webView, webResourceRequest)
+                if (blocked) hideLoading()
+                return blocked
             }
         }
 

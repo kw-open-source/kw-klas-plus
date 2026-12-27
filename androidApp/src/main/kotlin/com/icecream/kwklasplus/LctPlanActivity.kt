@@ -67,7 +67,6 @@ class LctPlanActivity : AppCompatActivity() {
             lifecycleScope,
             LecturePlanLegacyBridgeCommandHandler(bridgeDelegate),
         ).also { it.install() }
-        webView.loadUrl(AppUrls.LECTURE_PLAN)
 
         webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface)) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -80,6 +79,7 @@ class LctPlanActivity : AppCompatActivity() {
                 hideLoading()
             }
         }
+        webView.loadUrl(AppUrls.LECTURE_PLAN)
 
         webView.setWebChromeClient(object : WebChromeClient() {
             override fun onCloseWindow(window: WebView?) {
