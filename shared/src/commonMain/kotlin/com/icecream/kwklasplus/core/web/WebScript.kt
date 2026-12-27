@@ -57,6 +57,10 @@ object LegacyWebScripts {
         return WebScript("${callback.functionPath}($encodedArguments);", nativeApiArguments?.let { "${callback.functionPath}($it);" })
     }
 
+    fun clearSessionStorage(): WebScript = WebScript(
+        "localStorage.removeItem('klasSessionToken');localStorage.removeItem('currentYearHakgi');",
+    )
+
     fun setLocalStorage(key: String, value: String): WebScript = WebScript(
         "window.localStorage.setItem(${JavaScriptEncoder.encodeText(key)},${JavaScriptEncoder.encodeText(value)});",
         if (key == "klasSessionToken") "window.localStorage.removeItem('klasSessionToken');" else null,

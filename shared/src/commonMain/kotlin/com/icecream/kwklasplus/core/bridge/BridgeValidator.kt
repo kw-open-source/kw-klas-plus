@@ -55,7 +55,10 @@ class KlasContentOriginPolicy {
             .substringBefore('?')
             .substringBefore('#')
             .lowercase()
-        if (authority.isBlank() || '@' in authority || ':' in authority) return null
+        if (authority.split('.').any { label ->
+                label.isEmpty() || label.startsWith('-') || label.endsWith('-') ||
+                    label.any { it !in 'a'..'z' && it !in '0'..'9' && it != '-' }
+            }) return null
         return authority
     }
 
@@ -72,8 +75,7 @@ class BridgeValidator(
     fun validateContext(context: BridgeContext): BridgeRejection? {
         val trusted = originPolicy.isTrusted(context.origin) ||
             context.surface == BridgeSurface.VIDEO &&
-            context.origin != KLAS_CONTENT_ROOT_ORIGIN &&
-            klasContentOriginPolicy.isTrustedUrl(context.origin)
+            klasContentOriginPolicy.isTrustedVideoUrl(context.origin)
         if (!trusted) return BridgeRejection.UNTRUSTED_ORIGIN
         if (!context.isMainFrame) return BridgeRejection.NOT_MAIN_FRAME
         if (context.payloadSizeBytes !in 0..maximumPayloadSizeBytes) return BridgeRejection.PAYLOAD_TOO_LARGE
@@ -119,6 +121,5 @@ class BridgeValidator(
     companion object {
         const val CURRENT_VERSION = 1
         const val MAXIMUM_REQUEST_ID_LENGTH = 128
-        private const val KLAS_CONTENT_ROOT_ORIGIN = "https://kw.ac.kr"
     }
 }

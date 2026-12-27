@@ -16,13 +16,13 @@ object DemoWebScripts {
               Object.defineProperty(window,'localStorage',{value:storage});
               Object.defineProperty(window,'sessionStorage',{value:storage});
               var fetchOriginal=window.fetch;
-              window.fetch=function(input,options){var url=new URL(typeof input==='string'?input:input.url,location.href);if(url.hostname==='kw.ac.kr'||url.hostname.endsWith('.kw.ac.kr')||url.pathname.startsWith('/api/'))return Promise.reject(new Error('DEMO_NETWORK_BLOCKED'));return fetchOriginal.call(this,input,options)};
+              window.fetch=function(input,options){var url=new URL(typeof input==='string'?input:input.url,location.href);var host=url.hostname.replace(/\.$/,'');if(host==='kw.ac.kr'||host.endsWith('.kw.ac.kr')||url.pathname.startsWith('/api/'))return Promise.reject(new Error('DEMO_NETWORK_BLOCKED'));return fetchOriginal.call(this,input,options)};
             })();
         """.trimIndent())
     }
 
     fun isSchoolUrl(url: String): Boolean = runCatching {
-        val host = io.ktor.http.Url(url).host.lowercase()
+        val host = io.ktor.http.Url(url).host.lowercase().removeSuffix(".")
         host == "kw.ac.kr" || host.endsWith(".kw.ac.kr")
     }.getOrDefault(false)
 }

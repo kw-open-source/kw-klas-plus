@@ -6,6 +6,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
 
 object IosBridgeRouting {
     private val dependencies by lazy { com.icecream.kwklasplus.core.IosSharedDependencies() }
@@ -34,8 +36,14 @@ class IosBridgeRouteScope {
         context: BridgeContext,
         callback: (String) -> Unit,
     ) {
-        scope.launch {
-            callback(router.route(payload, context))
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val response = try {
+                coroutineContext.ensureActive()
+                router.route(payload, context)
+            } catch (_: Exception) {
+                IosBridgeRouting.malformedResponse()
+            }
+            callback(response)
         }
     }
 
