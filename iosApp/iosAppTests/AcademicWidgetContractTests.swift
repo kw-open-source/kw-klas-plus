@@ -54,6 +54,9 @@ final class AcademicWidgetContractTests: XCTestCase {
             isAuthenticated: false,
             appLock: env.lock
         ))
+        opener.detachHost()
+        opener.detachHost()
+        opener.attach { opened = $0 }
         XCTAssertEqual(opener.pendingTab, "calendar")
         XCTAssertNil(opened)
 

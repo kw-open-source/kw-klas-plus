@@ -73,7 +73,7 @@ class IosAcademicWidgets(
         if (owner.isBlank()) return false
         val range = currentMonthRange()
         val month = range.first.take(7)
-        val result = runCatching {
+        val result = try {
             val checkpoint = sync.checkpoint()
             sync.sync(
                 credential(),
@@ -83,7 +83,9 @@ class IosAcademicWidgets(
                 range.second,
                 checkpoint,
             )
-        }.getOrElse {
+        } catch (cause: kotlinx.coroutines.CancellationException) {
+            throw cause
+        } catch (_: Exception) {
             if (!sameIdentity(owner, term, startedRevision, allowOwnSessionBump = true)) return false
             persistCalendar(owner, term, CalendarSyncResult.Retry, month)
             return true
@@ -237,10 +239,24 @@ class IosAcademicWidgets(
             preferences = { dependencies.stringPreference(it) },
             store = IosAcademicWidgetDisplayStore(),
             calendarSync = tokenEncryptor?.let { dependencies.calendarSync(it) },
-            credential = { runCatching { dependencies.credentialStore.load() }.getOrNull() },
+            credential = {
+                try {
+                    dependencies.credentialStore.load()
+                } catch (cause: kotlinx.coroutines.CancellationException) {
+                    throw cause
+                } catch (_: Exception) {
+                    null
+                }
+            },
             session = {
                 if (dependencies.widgetExtension) {
-                    runCatching { dependencies.secureStore.read(SecureKey.SESSION_TOKEN) }.getOrNull()
+                    try {
+                        dependencies.secureStore.read(SecureKey.SESSION_TOKEN)
+                    } catch (cause: kotlinx.coroutines.CancellationException) {
+                        throw cause
+                    } catch (_: Exception) {
+                        null
+                    }
                 } else {
                     when (val restored = dependencies.sessionCoordinator.restore()) {
                         is SessionResult.Active -> restored.session.token
