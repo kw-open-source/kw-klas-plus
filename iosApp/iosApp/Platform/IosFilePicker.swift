@@ -24,7 +24,7 @@ final class IosFilePicker {
     }
 }
 
-final class SystemFilePickerPresenter: NSObject, FilePickerPresenting, UIDocumentPickerDelegate {
+final class SystemFilePickerPresenter: NSObject, FilePickerPresenting, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     private var completion: ((FilePickerResult) -> Void)?
 
     func present(
@@ -32,16 +32,31 @@ final class SystemFilePickerPresenter: NSObject, FilePickerPresenting, UIDocumen
         from presenter: UIViewController?,
         completion: @escaping (FilePickerResult) -> Void
     ) {
-        finishPending(FilePickerResultCancelled())
+        guard self.completion == nil else {
+            completion(FilePickerResultCancelled())
+            return
+        }
         self.completion = completion
-        guard let presenter = presenter ?? UIView.klas_keyWindowRootViewController else {
+        guard let presenter = presenter ?? UIView.klas_keyWindowRootViewController,
+              presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil,
+              !presenter.isBeingDismissed else {
             finishPending(FilePickerResultFailed(reason: "no_presenter"))
             return
         }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.allowsMultipleSelection = allowMultiple
         picker.delegate = self
+        picker.presentationController?.delegate = self
         presenter.present(picker, animated: true)
+        if picker.presentingViewController == nil {
+            finishPending(FilePickerResultCancelled())
+        }
+    }
+
+    deinit { completion?(FilePickerResultCancelled()) }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finishPending(FilePickerResultCancelled())
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {

@@ -58,7 +58,7 @@ fun sanitizeDownloadFileName(name: String?): String? = name
     ?.joinToString("")
     ?.trim()
     ?.take(180)
-    ?.takeIf(String::isNotEmpty)
+    ?.takeIf { it.isNotEmpty() && it != "." && it != ".." }
 
 private const val INVALID_DOWNLOAD_FILE_NAME_CHARACTERS = "\\/:*?\"<>|"
 private const val DOWNLOAD_URL_MAXIMUM_LENGTH = 16_384

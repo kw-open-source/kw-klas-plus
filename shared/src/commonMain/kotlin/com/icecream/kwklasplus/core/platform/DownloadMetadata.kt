@@ -42,7 +42,7 @@ object DownloadMetadata {
 
     internal fun fileNameFromUrl(url: String): String? {
         val path = url.substringAfter("://", missingDelimiterValue = url)
-            .substringAfter('/')
+            .substringAfter('/', missingDelimiterValue = "")
             .substringBefore('?')
             .substringBefore('#')
         val last = path.substringAfterLast('/').trim()
@@ -74,7 +74,9 @@ object DownloadMetadata {
                     continue
                 }
             }
-            bytes.add(current.code.toByte())
+            for (b in current.toString().encodeToByteArray()) {
+                bytes.add(b)
+            }
             index += 1
         }
         return bytes.toByteArray().decodeToString()
