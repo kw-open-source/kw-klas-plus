@@ -76,6 +76,10 @@ class LibraryQRSettingsBottomSheetDialog : KlasBottomSheetDialogFragment() {
     }
 
     private fun save() {
+        if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
+            dismiss()
+            return
+        }
         if (studentNumber.isBlank() || phone.isBlank() || password.isBlank()) return
         requireActivity().appPreferences.edit()
             .putString(AppPrefs.LIBRARY_STD_NUMBER, studentNumber)
