@@ -4,6 +4,8 @@ import com.icecream.kwklasplus.core.diagnostics.*
 import com.icecream.kwklasplus.core.security.SecretValue
 import kotlin.time.TimeSource
 import io.ktor.client.HttpClient
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsChannel
@@ -123,9 +125,11 @@ class KlasApiCore(
                     if (response.status.value == 403) return@execute KlasApiResult.Failure("ACCESS_DENIED", 403)
                     if (!response.status.isSuccess()) return@execute KlasApiResult.Failure("HTTP_FAILURE", response.status.value)
                     val channel = response.bodyAsChannel()
-                    val bytes = ByteArray(KlasApiContract.MAXIMUM_RESPONSE_BYTES + 1)
+                    val limit = KlasApiContract.MAXIMUM_RESPONSE_BYTES + 1
+                    var bytes = ByteArray(minOf(8192, limit))
                     var size = 0
-                    while (size < bytes.size) {
+                    while (size < limit) {
+                        if (size == bytes.size) bytes = bytes.copyOf(minOf(limit, size * 2))
                         val count = channel.readAvailable(bytes, size, bytes.size - size)
                         if (count == -1) break
                         size += count
@@ -155,10 +159,16 @@ class KlasApiCore(
                 throw cause
             } catch (_: HttpRequestTimeoutException) {
                 reportFailure(DiagnosticFailure.TIMEOUT)
-                return@withPermit KlasApiResult.Failure(if (KlasApiContract.isMutation(path)) "OUTCOME_UNKNOWN" else "TIMEOUT")
+                return@withPermit KlasApiResult.Failure(if (!isPage) "OUTCOME_UNKNOWN" else "TIMEOUT")
+            } catch (_: ConnectTimeoutException) {
+                reportFailure(DiagnosticFailure.TIMEOUT)
+                return@withPermit KlasApiResult.Failure(if (!isPage) "OUTCOME_UNKNOWN" else "TIMEOUT")
+            } catch (_: SocketTimeoutException) {
+                reportFailure(DiagnosticFailure.TIMEOUT)
+                return@withPermit KlasApiResult.Failure(if (!isPage) "OUTCOME_UNKNOWN" else "TIMEOUT")
             } catch (_: Exception) {
                 reportFailure(DiagnosticFailure.NETWORK)
-                return@withPermit KlasApiResult.Failure(if (KlasApiContract.isMutation(path)) "OUTCOME_UNKNOWN" else "NETWORK_FAILURE")
+                return@withPermit KlasApiResult.Failure(if (!isPage) "OUTCOME_UNKNOWN" else "NETWORK_FAILURE")
             }
             if (result is KlasApiResult.Failure) {
                 val failure = when (result.code) {

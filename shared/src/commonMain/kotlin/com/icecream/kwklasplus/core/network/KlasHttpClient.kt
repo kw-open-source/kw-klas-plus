@@ -15,6 +15,7 @@ fun createKlasHttpClient(
     cookieStorage: CookiesStorage? = null,
 ): HttpClient = HttpClient(com.icecream.kwklasplus.core.demo.DemoHttpEngine(engine)) {
     expectSuccess = false
+    followRedirects = false
     install(HttpTimeout) {
         requestTimeoutMillis = timeoutMillis
         connectTimeoutMillis = timeoutMillis

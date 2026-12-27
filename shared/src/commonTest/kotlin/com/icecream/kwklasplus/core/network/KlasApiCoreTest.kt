@@ -4,7 +4,10 @@ import com.icecream.kwklasplus.core.bridge.*
 import com.icecream.kwklasplus.core.diagnostics.NativeDiagnostics
 import com.icecream.kwklasplus.core.security.SecretValue
 import io.ktor.client.HttpClient
+import io.ktor.client.request.get
 import io.ktor.client.engine.mock.*
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.*
 import kotlinx.coroutines.*
@@ -15,6 +18,17 @@ class KlasApiCoreTest {
     private val token = SecretValue.of("native-session")
     private fun api(engine: MockEngine, session: suspend () -> SecretValue? = { token }) =
         KlasApiCore(HttpClient(engine), session, { KlasUserAgent.fromPlatform("fixture") })
+
+    @Test fun sharedClientReturnsRedirectWithoutFollowingIt() = runBlocking {
+        var count = 0
+        createKlasHttpClient(MockEngine {
+            count++
+            respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://other.test/"))
+        }).use {
+            assertEquals(HttpStatusCode.Found, it.get("https://klas.kw.ac.kr/page").status)
+        }
+        assertEquals(1, count)
+    }
 
     @Test fun unsafeUrlsAndNestedPayloadsNeverReachNetwork() = runBlocking {
         var requests = 0
@@ -158,12 +172,26 @@ class KlasApiCoreTest {
         assertEquals("RESPONSE_TOO_LARGE", assertIs<KlasApiResult.Failure>(core.request(endpoint, "{}")).code)
     }
 
+    @Test fun pageFailuresAreReadFailures() = runBlocking {
+        val page = "page:/new/page.do"
+        val timeout = api(MockEngine { throw HttpRequestTimeoutException(it) })
+        val connectTimeout = api(MockEngine { throw ConnectTimeoutException("connect timeout") })
+        val socketTimeout = api(MockEngine { throw SocketTimeoutException("socket timeout") })
+        val failed = api(MockEngine { error("offline") })
+        assertEquals("TIMEOUT", assertIs<KlasApiResult.Failure>(timeout.request(page, "null")).code)
+        assertEquals("TIMEOUT", assertIs<KlasApiResult.Failure>(connectTimeout.request(page, "null")).code)
+        assertEquals("TIMEOUT", assertIs<KlasApiResult.Failure>(socketTimeout.request(page, "null")).code)
+        assertEquals("NETWORK_FAILURE", assertIs<KlasApiResult.Failure>(failed.request(page, "null")).code)
+    }
+
     @Test fun mutationTimeoutIsNotRetriedAndDoesNotClaimFailure() = runBlocking {
         var count = 0
         val core = api(MockEngine { request -> count++; throw HttpRequestTimeoutException(request) })
         val result = core.request("/new/action.do", "{}")
         assertEquals("OUTCOME_UNKNOWN", assertIs<KlasApiResult.Failure>(result).code)
         assertEquals(1, count)
+        val socketCore = api(MockEngine { throw SocketTimeoutException("socket timeout") })
+        assertEquals("OUTCOME_UNKNOWN", assertIs<KlasApiResult.Failure>(socketCore.request("/new/action.do", "{}")).code)
     }
 
     @Test fun chunkedResponsesAreBoundToSessionAndResetWithTheDocument() = runBlocking {

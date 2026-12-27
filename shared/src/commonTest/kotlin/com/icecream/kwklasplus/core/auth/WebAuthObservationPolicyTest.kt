@@ -33,22 +33,24 @@ class WebAuthObservationPolicyTest {
 
     @Test
     fun ignoresExternalAndLookalikeHosts() {
-        assertEquals(
-            WebAuthPageObservation.Ignore,
-            policy.pageFinished(
-                "https://kw.ac.kr.attacker.example/path",
-                credentialInjected = true,
-                cookieHeader = "SESSION=secret",
-            ),
-        )
-        assertEquals(
-            WebAuthPageObservation.Ignore,
-            policy.pageFinished(
-                "https://example.com/path",
-                credentialInjected = true,
-                cookieHeader = "SESSION=secret",
-            ),
-        )
+        listOf(
+            "https://kw.ac.kr.attacker.example/path",
+            "https://example.com/path",
+            "http://klas.kw.ac.kr/std/cmn/frame/Frame.do",
+            "https://evil.com\\@klas.kw.ac.kr/path",
+            "https://user@klas.kw.ac.kr/path",
+            "https://klas.kw.ac.kr:444/path",
+        ).forEach { url ->
+            assertEquals(
+                WebAuthPageObservation.Ignore,
+                policy.pageFinished(
+                    url,
+                    credentialInjected = true,
+                    cookieHeader = "SESSION=secret",
+                ),
+                "Expected Ignore for $url",
+            )
+        }
     }
 
     @Test

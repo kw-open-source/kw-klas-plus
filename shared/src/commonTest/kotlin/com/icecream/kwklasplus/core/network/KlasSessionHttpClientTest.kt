@@ -80,6 +80,26 @@ class KlasSessionHttpClientTest {
     }
 
     @Test
+    fun loginRedirectIsExpiredWithoutFollowingIt() = runBlocking {
+        val path = "/usr/cmn/login/LoginForm.do"
+        assertEquals(false, isKlasLoginRedirect("//example.org$path"))
+        for (location in listOf(path, "//klas.kw.ac.kr$path", "https://klas.kw.ac.kr$path")) {
+            val client = createKlasHttpClient(MockEngine {
+                respond("", HttpStatusCode.Found, io.ktor.http.headersOf("Location", location))
+            })
+            try {
+                val result = KlasSessionHttpClient(client).postJson(
+                    AuthenticatedKlasEndpoint.ATTENDANCE_LIST, SecretValue.of("token"),
+                    KlasUserAgent.fromPlatform("UA"), buildJsonObject {},
+                )
+                assertEquals(KlasAuthenticatedResult.SessionExpired, result)
+            } finally {
+                client.close()
+            }
+        }
+    }
+
+    @Test
     fun mapsHtmlAndAuthenticationStatusToExpiredSession() = runBlocking {
         suspend fun result(status: HttpStatusCode, body: String): KlasAuthenticatedResult {
             val client = createKlasHttpClient(MockEngine { respond(body, status) })

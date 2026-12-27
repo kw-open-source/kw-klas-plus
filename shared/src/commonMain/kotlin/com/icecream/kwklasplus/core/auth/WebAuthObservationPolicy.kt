@@ -41,16 +41,23 @@ class WebAuthObservationPolicy(
         }
 
     private fun hasAllowedHost(url: String): Boolean {
+        if (url.isBlank() || url != url.trim() || url.any(Char::isISOControl)) return false
         val authorityStart = url.indexOf("://")
-        if (authorityStart < 0) return false
+        if (authorityStart <= 0 || url.substring(0, authorityStart).lowercase() != "https") return false
         val authority = url.substring(authorityStart + 3)
             .substringBefore('/')
             .substringBefore('?')
             .substringBefore('#')
-            .substringAfterLast('@')
-        val host = authority.substringBefore(':').lowercase()
+            .lowercase()
+        if (authority.isBlank() || '@' in authority || ':' in authority || '\\' in authority || authority.any(Char::isWhitespace)) {
+            return false
+        }
+        val labels = authority.split('.')
+        if (labels.any { it.isEmpty() || it.first() == '-' || it.last() == '-' || !it.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '-' } }) {
+            return false
+        }
         val normalizedAllowedHost = allowedHost.lowercase()
-        return host == normalizedAllowedHost || host.endsWith(".$normalizedAllowedHost")
+        return authority == normalizedAllowedHost || authority.endsWith(".$normalizedAllowedHost")
     }
 
     private fun cookieValue(header: String?, name: String): String? = header

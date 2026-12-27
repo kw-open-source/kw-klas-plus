@@ -45,10 +45,10 @@ class KlasSessionLeaseHttpGateway(
         val response = get(KlasUrls.KLAS_SESSION_INFO, session, userAgent)
         responseStatus = response.status.value
         loginRedirect = response.status.value in 300..399 && isKlasLoginRedirect(response.headers[HttpHeaders.Location])
-        val body = response.bodyAsText()
+        val body = if (loginRedirect) "" else response.bodyAsText()
         responseText = body
         when {
-            response.status.value == 401 || response.status.value == 403 ->
+            loginRedirect || response.status.value == 401 || response.status.value == 403 ->
                 SessionInfoResult.SessionExpired
             !response.status.isSuccess() -> SessionInfoResult.HttpFailure(response.status.value)
             body.isKlasLoginHtml() -> SessionInfoResult.SessionExpired
@@ -105,9 +105,10 @@ class KlasSessionLeaseHttpGateway(
         userAgent: KlasUserAgent,
     ): SessionExtensionResult = (try {
         val response = get(KlasUrls.KLAS_SESSION_UPDATE, session, userAgent)
-        val body = response.bodyAsText()
+        val loginRedirect = response.status.value in 300..399 && isKlasLoginRedirect(response.headers[HttpHeaders.Location])
+        val body = if (loginRedirect) "" else response.bodyAsText()
         when {
-            response.status.value == 401 || response.status.value == 403 ->
+            loginRedirect || response.status.value == 401 || response.status.value == 403 ->
                 SessionExtensionResult.SessionExpired
             !response.status.isSuccess() -> SessionExtensionResult.HttpFailure(response.status.value)
             body.isKlasLoginHtml() -> SessionExtensionResult.SessionExpired

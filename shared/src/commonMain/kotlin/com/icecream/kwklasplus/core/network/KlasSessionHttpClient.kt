@@ -86,9 +86,9 @@ class KlasSessionHttpClient(
             }
             status = response.status.value
             loginRedirect = status in 300..399 && isKlasLoginRedirect(response.headers[HttpHeaders.Location])
-            val responseBody = response.bodyAsText()
+            val responseBody = if (loginRedirect) "" else response.bodyAsText()
             when {
-                response.status.value == 401 || response.status.value == 403 ->
+                loginRedirect || response.status.value == 401 || response.status.value == 403 ->
                     KlasAuthenticatedResult.SessionExpired
                 !response.status.isSuccess() ->
                     KlasAuthenticatedResult.HttpFailure(response.status.value)
@@ -144,7 +144,11 @@ fun interface KlasAuthenticatedTransport {
 
 internal fun isKlasLoginRedirect(location: String?): Boolean {
     if (location.isNullOrBlank()) return false
-    val url = runCatching { Url(if (location.startsWith("/")) "https://klas.kw.ac.kr$location" else location) }.getOrNull() ?: return false
+    val url = runCatching { Url(when {
+        location.startsWith("//") -> "https:$location"
+        location.startsWith("/") -> "https://klas.kw.ac.kr$location"
+        else -> location
+    }) }.getOrNull() ?: return false
     if (url.protocol.name != "https" || url.host != "klas.kw.ac.kr" || url.port != 443) return false
     return url.encodedPath.startsWith("/usr/cmn/login/") || url.encodedPath.startsWith("/mst/cmn/login/")
 }
