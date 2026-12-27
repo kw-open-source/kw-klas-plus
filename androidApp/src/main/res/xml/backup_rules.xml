@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="com.icecream.kwklasplus.xml" />
+    <exclude domain="sharedpref" path="klasplus_demo.xml" />
     <exclude domain="sharedpref" path="secure_prefs.xml" />
     <exclude domain="sharedpref" path="library_secure_prefs.xml" />
     <exclude domain="sharedpref" path="kmp_secure_store_v1.xml" />
     <exclude domain="sharedpref" path="LibraryQRCache.xml" />
+    <exclude domain="root" path="app_webview" />
+    <exclude domain="sharedpref" path="public_notice_v1.xml" />
 </full-backup-content>

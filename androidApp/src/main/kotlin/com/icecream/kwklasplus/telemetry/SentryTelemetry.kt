@@ -89,7 +89,8 @@ object SentryTelemetry {
             "sentry.environment" to SentryLogEventAttributeValue("string", if (BuildConfig.DEBUG) "development" else "production"),
         ) + diagnostic.mapValues { (key, value) ->
             if (key in setOf("klas.stage", "klas.failure", "klas.endpoint", "klas.response_kind", "klas.field", "klas.restore_phase", "klas.timeout_kind")) SentryLogEventAttributeValue("string", value)
-            else SentryLogEventAttributeValue("integer", value.toLong())
+            else value.toLongOrNull()?.let { SentryLogEventAttributeValue("integer", it) }
+                ?: SentryLogEventAttributeValue("string", value)
         }
         return log
     }
