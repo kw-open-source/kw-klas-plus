@@ -12,12 +12,15 @@ kotlin {
         jvmTarget = JvmTarget.JVM_21
     }
 }
-if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.warn("google-services.json이 없어 이 빌드에서는 Firebase 공지 푸시를 사용할 수 없습니다.")
+}
 
 dependencies {
     implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation(libs.androidx.compose.foundation.layout)
-    implementation(libs.androidx.foundation)
     implementation(projects.shared)
 
     val composeBom = platform(libs.androidx.compose.bom)
@@ -35,7 +38,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     implementation("io.sentry:sentry-android:8.20.0")
-    implementation("androidx.core:core-ktx:1.17.0")
+    implementation(libs.androidx.core.ktx)
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation(libs.androidx.webkit)
     implementation("com.google.android.material:material:1.14.0")
@@ -76,6 +79,7 @@ android {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
     packaging {
+        jniLibs.useLegacyPackaging = true
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -100,11 +104,6 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
-    }
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
     }
 }
 
