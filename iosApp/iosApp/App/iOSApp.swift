@@ -5,6 +5,7 @@ import SwiftUI
 struct iOSApp: App {
     @UIApplicationDelegateAdaptor(ReminderAppDelegate.self) private var reminderDelegate
     fileprivate static let installStartupServices: Void = {
+        _ = HomeCoordinator.platformUserAgent()
         IosAcademicWidgets.companion.installDemoLifecycle(reloader: IosAcademicWidgetReloader())
         SentryTelemetry.start()
         AcademicReminderHost.shared.install()

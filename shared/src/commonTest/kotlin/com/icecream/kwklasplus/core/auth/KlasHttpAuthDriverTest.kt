@@ -36,6 +36,7 @@ class KlasHttpAuthDriverTest {
         val cookies = AcceptAllCookiesStorage()
         val client = createKlasHttpClient(
             engine = MockEngine { request ->
+                assertEquals("Device WebView UA", request.headers[HttpHeaders.UserAgent])
                 requests += CapturedRequest(
                     url = request.url.toString(),
                     cookie = request.headers[HttpHeaders.Cookie],
@@ -56,6 +57,7 @@ class KlasHttpAuthDriverTest {
                 encryptedPayload = payload
                 "login-token"
             },
+            userAgent = "Device WebView UA",
         )
 
         val result = driver.authenticate(credential())
@@ -198,6 +200,7 @@ class KlasHttpAuthDriverTest {
             client,
             cookies,
             LoginTokenEncryptor { _, _ -> "login-token" },
+            userAgent = "Device WebView UA",
         ).authenticate(credential())
 
         assertFailure(WebAuthResult.Failure(AuthFailure.Timeout), result)
@@ -235,6 +238,7 @@ class KlasHttpAuthDriverTest {
             client,
             cookies,
             LoginTokenEncryptor { _, _ -> "login-token" },
+            userAgent = "Device WebView UA",
         ).authenticate(credential()).also {
             client.close()
             cookies.close()

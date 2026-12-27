@@ -1023,11 +1023,14 @@ final class HomeCoordinator: ObservableObject {
         homeHolder = holder
     }
 
-    static func platformUserAgent() -> String {
-        (WKWebView().value(forKey: "userAgent") as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfEmpty ?? "Mozilla/5.0"
-    }
+    static func platformUserAgent() -> String { cachedUserAgent }
+
+    private static let cachedUserAgent: String = {
+        if let value = WKWebView().value(forKey: "userAgent") as? String {
+            IosPlatformUserAgent.shared.record(value: value.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return IosPlatformUserAgent.shared.current()
+    }()
 
     private func scanAndCheckIn(payload: QrAttendancePayload, session: SecretValue) async {
         let scan = await performScan()

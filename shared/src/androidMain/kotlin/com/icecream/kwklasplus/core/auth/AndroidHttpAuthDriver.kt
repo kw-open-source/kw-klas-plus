@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class AndroidHttpAuthDriver(
+    private val userAgent: String,
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) : WebAuthDriver {
     override suspend fun authenticate(credential: StoredCredential): WebAuthResult = withContext(Dispatchers.IO) {
@@ -21,7 +22,7 @@ class AndroidHttpAuthDriver(
             cookieStorage = cookies,
         )
         try {
-            KlasHttpAuthDriver(client, cookies, AndroidRsaLoginTokenEncryptor)
+            KlasHttpAuthDriver(client, cookies, AndroidRsaLoginTokenEncryptor, userAgent)
                 .authenticate(credential)
         } finally {
             client.close()

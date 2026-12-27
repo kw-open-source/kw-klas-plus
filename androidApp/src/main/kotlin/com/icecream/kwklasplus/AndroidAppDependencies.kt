@@ -28,6 +28,7 @@ class AndroidAppDependencies(context: Context) {
         libraryEncryptedPreferences = applicationContext.libraryEncryptedCachePreferences,
     )
 
+    val klasUserAgent get() = shared.klasUserAgent
     val klasApiCore get() = shared.klasApiCore
     val authRepository get() = shared.authRepository
     val attendanceRepository get() = shared.attendanceRepository

@@ -5,6 +5,7 @@ import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 
 class IosHttpAuthDriver(
     private val tokenEncryptor: LoginTokenEncryptor,
+    private val userAgent: String,
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) : WebAuthDriver {
     override suspend fun authenticate(credential: StoredCredential): WebAuthResult {
@@ -14,7 +15,7 @@ class IosHttpAuthDriver(
             cookieStorage = cookies,
         )
         return try {
-            KlasHttpAuthDriver(client, cookies, tokenEncryptor).authenticate(credential)
+            KlasHttpAuthDriver(client, cookies, tokenEncryptor, userAgent).authenticate(credential)
         } finally {
             client.close()
             cookies.close()
