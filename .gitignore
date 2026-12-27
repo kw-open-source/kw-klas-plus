@@ -31,7 +31,11 @@ DerivedData/
 !*.xcworkspace/contents.xcworkspacedata
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
+__pycache__/
+*.py[cod]
 *.apk
+*.aab
+/androidApp/release/
 *.dm
 
 androidApp/google-services.json
