@@ -4,7 +4,6 @@ import android.app.*
 import android.content.Intent
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.*
-import com.icecream.kwklasplus.MainActivity
 import com.icecream.kwklasplus.MainApplication
 import com.icecream.kwklasplus.R
 import com.icecream.kwklasplus.VideoPlayerActivity
@@ -78,6 +77,14 @@ class NoticeMessaging(private val app: MainApplication) : NoticePlatform {
     }
 }
 
+class NoticeOpenActivity : Activity() {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) (application as MainApplication).notices.openNotification(this, intent)
+        finish()
+    }
+}
+
 class NoticeService : FirebaseMessagingService() {
     private val notices get() = (application as MainApplication).notices
 
@@ -92,7 +99,7 @@ class NoticeService : FirebaseMessagingService() {
         mainExecutor.execute {
             if (DemoSession.active || !notices.controller.prefs.enabled) return@execute
             val channel = if (message.data["event"] == "updated") "notice-updated" else "notice"
-            val launch = Intent(this, MainActivity::class.java).apply {
+            val launch = Intent(this, NoticeOpenActivity::class.java).apply {
                 action = "$packageName.NOTICE.$messageId"
                 message.data.forEach { (key, value) -> putExtra(key, value) }
                 putExtra("google.message_id", messageId)
