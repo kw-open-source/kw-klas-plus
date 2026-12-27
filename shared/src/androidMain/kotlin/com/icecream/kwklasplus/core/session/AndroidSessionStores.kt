@@ -61,6 +61,7 @@ class AndroidWebCookieStore(
 
     override suspend fun clearSessionCookie() = withContext(Dispatchers.IO) {
         cookieManager.setCookie(KlasUrls.KLAS_BASE, EXPIRED_SESSION_COOKIE)
+        cookieManager.setCookie(KlasUrls.KLAS_BASE, "SESSION=; Max-Age=0; Path=/; Secure; HttpOnly")
         cookieManager.flush()
     }
 

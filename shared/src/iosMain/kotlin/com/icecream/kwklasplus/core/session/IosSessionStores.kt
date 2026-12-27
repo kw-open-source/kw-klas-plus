@@ -58,7 +58,7 @@ class IosWebCookieStore private constructor(
 
     private fun matchesSessionDomain(domain: String): Boolean {
         val normalized = domain.removePrefix(".")
-        return normalized == SESSION_DOMAIN_HOST
+        return normalized == SESSION_DOMAIN_HOST || normalized == "klas.kw.ac.kr"
     }
 
     companion object {
