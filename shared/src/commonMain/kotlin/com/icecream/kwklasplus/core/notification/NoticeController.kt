@@ -8,6 +8,7 @@ import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,24 +52,37 @@ internal class NoticeApi(private val http: HttpClient) {
     private val base = "https://klasplus-notice.yuntae.in/v1"
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun catalog(): NoticeCatalog {
-        val response = http.get("$base/boards")
-        check(response.status.isSuccess())
-        return json.decodeFromString<NoticeCatalog>(response.bodyAsText()).checked()
+    fun close() = http.close()
+
+    private suspend fun HttpResponse.boundedText(): String {
+        val channel = bodyAsChannel()
+        val bytes = ByteArray(256 * 1024 + 1)
+        var size = 0
+        while (size < bytes.size) {
+            val read = channel.readAvailable(bytes, size, bytes.size - size)
+            if (read < 0) break
+            size += read
+        }
+        check(size < bytes.size)
+        return bytes.decodeToString(endIndex = size)
     }
 
-    suspend fun register(word: String): NoticeKeyword {
-        val response = http.post("$base/keywords") {
+    suspend fun catalog(): NoticeCatalog = http.prepareGet("$base/boards").execute { response ->
+        check(response.status.isSuccess())
+        json.decodeFromString<NoticeCatalog>(response.boundedText()).checked()
+    }
+
+    suspend fun register(word: String): NoticeKeyword = http.preparePost("$base/keywords") {
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("keyword", word) }.toString())
-        }
+        }.execute { response ->
         when (response.status.value) {
             400 -> throw NoticeError("키워드는 공백 제외 2~20자로 입력해 주세요.")
             429 -> throw NoticeError("요청이 많아요. 잠시 후 다시 시도해 주세요.")
             503 -> throw NoticeError("지금은 새 키워드를 추가할 수 없어요. 나중에 다시 시도해 주세요.")
         }
         check(response.status.isSuccess())
-        return json.decodeFromString<NoticeKeyword>(response.bodyAsText()).also {
+        json.decodeFromString<NoticeKeyword>(response.boundedText()).also {
             require(it.topicPrefix.matches(Regex("notice-q-[0-9a-f]{32}")))
         }
     }
@@ -101,10 +115,20 @@ class NoticeController internal constructor(
     constructor(platform: NoticePlatform, klas: KlasApiCore) :
         this(platform, klas, CoroutineScope(SupervisorJob() + Dispatchers.Main))
 
-    private val api by lazy(apiFactory)
+    private val apiDelegate = lazy(apiFactory)
     private var catalogRecovery: Job? = null
+    private val api by apiDelegate
+
+    fun close() {
+        changed = null
+        scope.cancel()
+        if (apiDelegate.isInitialized()) api.close()
+    }
+
     private val mutex = Mutex()
-    private var cache = NoticeCache.restore(platform.readNotices())
+    private var cache = NoticeCache.restore(platform.readNotices()).let { stored ->
+        stored.copy(catalog = runCatching { stored.catalog?.checked() }.getOrNull())
+    }
     val prefs get() = cache.prefs
     val categories get() = cache.catalog?.categories.orEmpty()
     val boards get() = cache.catalog?.boards.orEmpty().sortedByDescending { it.boardId in prefs.mine }
@@ -122,7 +146,7 @@ class NoticeController internal constructor(
         private set
 
     private fun save(next: NoticeCache) {
-        if (next == cache) return
+        if (DemoSession.active || next == cache) return
         platform.saveNotices(Json.encodeToString(NoticeCache.serializer(), next))
         val notify = next.prefs != cache.prefs || next.catalog != cache.catalog
         cache = next
@@ -148,6 +172,8 @@ class NoticeController internal constructor(
                 try {
                     block()
                     startSync()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: NoticeError) {
                     canRetry = false
                     error = e.reason
@@ -180,6 +206,7 @@ class NoticeController internal constructor(
     private suspend fun refreshCatalog() {
         if (!prefs.enabled && needsSync) startSync()
         val catalog = runCatching { api.catalog() }.getOrElse {
+            if (it is CancellationException) throw it
             error = "게시판을 불러오지 못했어요."
             cache.catalog ?: return
         }
@@ -187,7 +214,7 @@ class NoticeController internal constructor(
             val result = klas.request("/std/cps/inqire/AtnlcScreHakjukInfo.do", "{}") as KlasApiResult.Success
             check(result.session == klas.currentSession())
             Json.parseToJsonElement(result.body).jsonObject
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         if (DemoSession.active) return
         val dept = profile?.get("hakgwa")?.jsonPrimitive?.contentOrNull
         val ids = when {
@@ -200,7 +227,7 @@ class NoticeController internal constructor(
     }
 
     private suspend fun renewIfDue() {
-        val renewed = runCatching { prefs.renewKeywords(platform.nowSeconds(), api::register) }.getOrNull()
+        val renewed = runCatching { prefs.renewKeywords(platform.nowSeconds(), api::register) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         if (DemoSession.active) return
         if (renewed == null) error = "키워드를 갱신하지 못했어요."
         else if (renewed !== prefs) update(renewed)
@@ -231,6 +258,8 @@ class NoticeController internal constructor(
         if (word.isBlank() || word.length > 100) throw NoticeError("키워드를 확인해 주세요.")
         val item = try {
             api.register(word)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: NoticeError) {
             throw error
         } catch (_: Exception) {
@@ -316,12 +345,16 @@ class NoticeController internal constructor(
         if (!TOPIC.matches(topic)) return false
         return withTimeoutOrNull(15_000) {
             suspendCancellableCoroutine<Boolean> { cont ->
+                val completed = kotlinx.coroutines.flow.MutableStateFlow(false)
+                fun complete(result: Boolean) {
+                    if (completed.compareAndSet(false, true)) cont.resumeWith(Result.success(result))
+                }
                 try {
-                    platform.changeTopic(topic, subscribe) { cont.resumeWith(Result.success(it)) }
+                    platform.changeTopic(topic, subscribe, ::complete)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    if (cont.isActive) cont.resumeWith(Result.success(false))
+                    complete(false)
                 }
             }
         } == true

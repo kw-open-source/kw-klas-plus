@@ -35,6 +35,7 @@ class NoticeControllerTest {
             override fun changeTopic(topic: String, subscribe: Boolean, done: (Boolean) -> Unit) {
                 calls.add(topic to subscribe)
                 done(success)
+                done(!success)
             }
         }
         val client = HttpClient(MockEngine { error("unexpected request") })
@@ -94,6 +95,18 @@ class NoticeControllerTest {
         assertEquals(preferences.copy(selected = setOf("ce")), controller.prefs)
         assertEquals(setOf(category.topic, category.updatedTopic, general.topic, general.updatedTopic).map { it to false }.toSet(), calls.toSet())
         client.close()
+    }
+
+    @Test fun rejectsOversizedCatalogBeforeParsing() = runBlocking {
+        val api = NoticeApi(HttpClient(MockEngine {
+            respond(" ".repeat(256 * 1024) + Json.encodeToString(NoticeCatalog.serializer(), catalog))
+        }))
+        try {
+            assertFailsWith<IllegalStateException> { api.catalog() }
+        } finally {
+            api.close()
+        }
+        Unit
     }
 
     @Test fun publicApiUsesOnlyKeywordAndNoKlasCredentials() = runBlocking {
