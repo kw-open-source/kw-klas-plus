@@ -1,13 +1,17 @@
 package com.icecream.kwklasplus.core.notification
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class DeadlineConsentState(val enabled: Boolean,val pending: Boolean,val permission: String,val status: String,val ready: Boolean)
 class DeadlineNotificationConsent(private val engine: ReminderEngine,private val changed: ()->Unit) {
     private val mutex=Mutex()
-    private var sequence=0L
+    private companion object {
+        val sequence = MutableStateFlow(0L)
+    }
     private var attempt=0L
     private var captured: ReminderLedger?=null
     private var completedAttempt=0L
@@ -29,7 +33,7 @@ class DeadlineNotificationConsent(private val engine: ReminderEngine,private val
             val current=engine.snapshot()
             check(engine.canConfigure() && current.ownerHash.isNotBlank()) { "NOT_AUTHENTICATED" }
             completedAttempt=0;completedLedger=null
-            captured=current;attempt=++sequence;status="AWAITING_PERMISSION"
+            captured=current;attempt=sequence.updateAndGet { it + 1 };status="AWAITING_PERMISSION"
             val opened=try { ui.open(attempt) } catch(cause: Exception) {
                 captured=null;attempt=0;status="OPEN_FAILED"
                 if(cause is CancellationException)throw cause

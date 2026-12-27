@@ -38,7 +38,10 @@ class AndroidReminderPlatform(
     private val manager=context.getSystemService(NotificationManager::class.java)
     private val salt: ByteArray by lazy {
         val f=AtomicFile(File(context.noBackupFilesDir,"academic_reminders_hash_key"))
-        if(f.baseFile.exists()) f.openRead().use { it.readBytes() } else {
+        val stored = if (f.baseFile.exists() || File(f.baseFile.path + ".bak").exists()) {
+            f.openRead().use { it.readBytes() }
+        } else null
+        stored?.takeIf { it.isNotEmpty() } ?: run {
             val bytes=ByteArray(32).also { SecureRandom().nextBytes(it) };val out=f.startWrite()
             try { out.write(bytes);f.finishWrite(out) } catch(cause: Throwable) { f.failWrite(out);throw cause };bytes
         }
