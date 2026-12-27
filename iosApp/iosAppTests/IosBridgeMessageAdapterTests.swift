@@ -231,6 +231,20 @@ final class IosBridgeMessageAdapterTests: XCTestCase {
         XCTAssertEqual(result["message"] as? String, "BRIDGE_TIMEOUT")
     }
 
+    func testWebKitReplyCompletesWhenNavigationResetsPendingRoute() throws {
+        let harness = try makeHarness(surface: .home, handler: AcceptingBridgeCommandHandler(delayMillis: 500))
+        defer { harness.dispose() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            harness.adapter.resetForNavigation()
+        }
+        let reply = try harness.evaluateBridge("""
+            const request = {version:1, id:"pending", method:"reload", arguments:[]};
+            const result = await webkit.messageHandlers.KlasNativeBridgeNative.postMessage(JSON.stringify(request));
+            return typeof result === 'string' ? result : JSON.stringify(result);
+            """)
+        XCTAssertEqual(reply["ok"] as? Bool, false)
+    }
+
     func testDisposeCancelsPendingBridgeRoute() {
         let routeScope = IosBridgeRouting.shared.createRouteScope()
         let router = IosBridgeRouting.shared.createRouter(
@@ -238,8 +252,8 @@ final class IosBridgeMessageAdapterTests: XCTestCase {
             synchronousHandler: nil,
             presentDemoScript: { _ in }
         )
-        let lateReply = expectation(description: "dispose 이후 응답 없음")
-        lateReply.isInverted = true
+        let lateReply = expectation(description: "취소된 WebKit 요청도 종료")
+        lateReply.assertForOverFulfill = true
         routeScope.route(
             router: router,
             payload: "{\"version\":1,\"id\":\"cancel-1\",\"method\":\"reload\",\"arguments\":[]}",
@@ -249,7 +263,8 @@ final class IosBridgeMessageAdapterTests: XCTestCase {
                 isMainFrame: true,
                 payloadSizeBytes: 0
             )
-        ) { _ in
+        ) { response in
+            XCTAssertEqual(response, IosBridgeRouting.shared.malformedResponse())
             lateReply.fulfill()
         }
 

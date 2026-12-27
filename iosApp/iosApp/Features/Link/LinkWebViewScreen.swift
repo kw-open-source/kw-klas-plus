@@ -30,7 +30,7 @@ private struct LinkWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.userContentController.addUserScript(
             WKUserScript(
@@ -211,10 +211,18 @@ private struct LinkWebView: UIViewRepresentable {
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
-            guard message.name == Self.closeHandlerName else { return }
+            let origin = message.frameInfo.securityOrigin
+            guard message.name == Self.closeHandlerName, message.frameInfo.isMainFrame,
+                  let url = message.webView?.url, url.scheme == "https",
+                  origin.protocol == "https", origin.host.lowercased() == url.host?.lowercased(),
+                  (origin.port == 0 ? 443 : origin.port) == (url.port ?? 443) else { return }
             DispatchQueue.main.async { [weak self] in
                 self?.onClose()
             }
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            bridgeAdapter?.resetForNavigation()
         }
 
         func webView(
@@ -222,10 +230,14 @@ private struct LinkWebView: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            guard navigationAction.targetFrame?.isMainFrame != false,
-                  let urlString = navigationAction.request.url?.absoluteString
-            else {
-                decisionHandler(.allow)
+            guard let urlString = navigationAction.request.url?.absoluteString else {
+                decisionHandler(.cancel)
+                return
+            }
+            if navigationAction.targetFrame?.isMainFrame == false {
+                let allowed = urlString == "about:blank" || trustedOrigins.isTrustedUrl(url: urlString)
+                    || navigationAction.request.url?.scheme?.lowercased() == "https"
+                decisionHandler(allowed ? .allow : .cancel)
                 return
             }
 
@@ -234,7 +246,9 @@ private struct LinkWebView: UIViewRepresentable {
                 return
             }
 
-            _ = navigator.openValidated(rawValue: urlString)
+            if navigationAction.navigationType == .linkActivated {
+                _ = navigator.openValidated(rawValue: urlString)
+            }
             decisionHandler(.cancel)
         }
 
@@ -280,7 +294,7 @@ private struct LinkWebView: UIViewRepresentable {
             if let urlString = navigationAction.request.url?.absoluteString {
                 if trustedOrigins.isTrustedUrl(url: urlString) {
                     webView.load(navigationAction.request)
-                } else {
+                } else if navigationAction.navigationType == .linkActivated {
                     _ = navigator.openValidated(rawValue: urlString)
                 }
             }

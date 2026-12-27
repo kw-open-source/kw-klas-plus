@@ -9,7 +9,7 @@ final class VideoScreenModel: ObservableObject {
     let subjectId: String
     let yearSemester: String
     let sessionToken: SecretValue?
-    let coordinator: HomeCoordinator
+    weak var coordinator: HomeCoordinator?
 
     @Published var uiState = VideoPlayerUiState()
     @Published var isPlayerVisible = false
@@ -74,12 +74,12 @@ final class VideoScreenModel: ObservableObject {
         listHolder.autoDismissJavaScriptAlerts = true
         listHolder.onJavaScriptAlertReceived = { [weak self] message in
             guard let self, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            self.coordinator.showToast(message)
+            self.coordinator?.showToast(message)
         }
         klasHolder.autoDismissJavaScriptAlerts = true
         klasHolder.onJavaScriptAlertReceived = { [weak self] message in
             guard let self, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            self.coordinator.showToast(message)
+            self.coordinator?.showToast(message)
 
             // KLAS 본인인증 완료 후 자동 전환
             // Android는 알림창(AlertDialog)의 '확인'을 누르면 KLAS 웹페이지가 알아서 다음 영상 화면으로 넘어갑니다.
@@ -94,7 +94,7 @@ final class VideoScreenModel: ObservableObject {
         videoHolder.autoDismissJavaScriptAlerts = true
         videoHolder.onJavaScriptAlertReceived = { [weak self] message in
             guard let self, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            self.coordinator.showToast(message)
+            self.coordinator?.showToast(message)
         }
         klasHolder.addDocumentStartScript(
             IosWebCallbacks.shared.setLocalStorage(key: "selectYearhakgi", value: yearSemester)
@@ -156,12 +156,12 @@ final class VideoScreenModel: ObservableObject {
             return
         }
         if !isKlasLoaded {
-            coordinator.showToast("아직 강의 정보를 불러오는 중이에요. 몇 초 후에 다시 시도해주세요.")
+            coordinator?.showToast("아직 강의 정보를 불러오는 중이에요. 몇 초 후에 다시 시도해주세요.")
             return
         }
         let decoded = codec.decodeOnlineContent(value: json)
         guard let success = decoded as? OnlineContentDecodeResultSuccess else {
-            coordinator.showToast("강의를 불러오는 중 오류가 발생했습니다.")
+            coordinator?.showToast("강의를 불러오는 중 오류가 발생했습니다.")
             return
         }
         let req = success.request
@@ -277,7 +277,7 @@ final class VideoScreenModel: ObservableObject {
 
     func receiveVideoURL(_ videoURL: String) {
         guard originPolicy.isTrustedVideoUrl(url: videoURL) else {
-            coordinator.showToast("강의 영상 주소를 확인하지 못했습니다.")
+            coordinator?.showToast("강의 영상 주소를 확인하지 못했습니다.")
             return
         }
         videoHolder.load(videoURL)
@@ -287,7 +287,7 @@ final class VideoScreenModel: ObservableObject {
     }
 
     func openExternalLink(url: String) {
-        coordinator.openExternal(url: url)
+        coordinator?.openExternal(url: url)
     }
 
     func performHapticFeedback(type: String) {
@@ -386,7 +386,7 @@ final class VideoScreenModel: ObservableObject {
             lastVideoScriptSource = script.reveal()
             videoHolder.evaluate(script) { [weak self] result in
                 guard result as? String == "unavailable" else { return }
-                Task { @MainActor in self?.coordinator.showToast("전체화면을 열 수 없어요. 잠시 후 다시 시도해주세요.") }
+                Task { @MainActor in self?.coordinator?.showToast("전체화면을 열 수 없어요. 잠시 후 다시 시도해주세요.") }
             }
             return
         }
@@ -410,7 +410,7 @@ final class VideoScreenModel: ObservableObject {
             return
         }
         if !isPictureInPictureSupported {
-            coordinator.showToast("이 기기에서는 PIP를 사용할 수 없습니다.")
+            coordinator?.showToast("이 기기에서는 PIP를 사용할 수 없습니다.")
             return
         }
         PiPRestoreTracker.shared.reset()
@@ -455,7 +455,7 @@ final class VideoScreenModel: ObservableObject {
             resetToLectureList()
             return
         }
-        coordinator.clearActiveVideoModelIfIdle()
+        coordinator?.clearActiveVideoModelIfIdle()
         dismiss()
     }
 
@@ -465,7 +465,7 @@ final class VideoScreenModel: ObservableObject {
         hideController()
         IosPlayerOrientation.lockPortraitOnPhone()
         resetToLectureList()
-        coordinator.clearActiveVideoModelIfIdle()
+        coordinator?.clearActiveVideoModelIfIdle()
     }
 
     func showPlayerFromPip() {
@@ -495,8 +495,8 @@ final class VideoScreenModel: ObservableObject {
         hideController()
         IosPlayerOrientation.lockPortraitOnPhone()
         Task { @MainActor in
-            if !self.coordinator.isVideoScreenPresented {
-                self.coordinator.openVideo(subjectId: self.subjectId, yearSemester: self.yearSemester)
+            if self.coordinator?.isVideoScreenPresented == false {
+                self.coordinator?.openVideo(subjectId: self.subjectId, yearSemester: self.yearSemester)
             }
         }
     }
@@ -508,7 +508,7 @@ final class VideoScreenModel: ObservableObject {
         hideController()
         IosPlayerOrientation.lockPortraitOnPhone()
         resetToLectureList()
-        coordinator.clearActiveVideoModelIfIdle()
+        coordinator?.clearActiveVideoModelIfIdle()
     }
 
     func refreshPictureInPictureMode() {
@@ -526,7 +526,7 @@ final class VideoScreenModel: ObservableObject {
                     self.isInPictureInPicture = true
                     if !wasInPip {
                         self.isPlayerVisible = false
-                        if wasPlayerVisible && self.coordinator.isVideoScreenPresented {
+                        if wasPlayerVisible && self.coordinator?.isVideoScreenPresented == true {
                             self.onDismissRequested?()
                         }
                     }
@@ -572,7 +572,7 @@ final class VideoScreenModel: ObservableObject {
     }
 
     private func fetchTitle(_ url: String) {
-        let repository = coordinator.mediaMetadataRepository
+        guard let repository = coordinator?.mediaMetadataRepository else { return }
         titleFetchTask?.cancel()
         titleFetchTask = Task { @MainActor [weak self] in
             let result = await withCheckedContinuation { continuation in
@@ -741,7 +741,7 @@ struct VideoView: View {
             model.videoHolder.webView.alpha = 1
             model.start()
             NoticePresentation.shared.player = model
-            model.coordinator.isVideoScreenPresented = true
+            model.coordinator?.isVideoScreenPresented = true
             model.onDismissRequested = {
                 dismiss()
             }
@@ -749,7 +749,7 @@ struct VideoView: View {
         .onDisappear {
             if NoticePresentation.shared.player === model { NoticePresentation.shared.player = nil }
             model.videoHolder.webView.alpha = 0
-            model.coordinator.isVideoScreenPresented = false
+            model.coordinator?.isVideoScreenPresented = false
             model.onDismissRequested = nil
         }
         .onChange(of: scenePhase) { phase in
