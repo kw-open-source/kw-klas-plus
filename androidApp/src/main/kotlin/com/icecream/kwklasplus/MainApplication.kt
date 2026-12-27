@@ -19,7 +19,7 @@ class MainApplication : Application() {
             com.icecream.kwklasplus.core.demo.DemoSession.restore()
         }
         com.icecream.kwklasplus.telemetry.SentryTelemetry.start(this)
-        LoginFunnelStatus.migrateLegacyInstall(appPreferences)
+        LoginFunnelStatus.migrateLegacyInstall(accountPreferences)
         dependencies.academicWidgets.start()
         
         ProcessLifecycleOwner.get().lifecycle.addObserver(

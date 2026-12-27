@@ -84,7 +84,7 @@ class AndroidCredentialStore(
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
         var failure: Throwable? = null
-        runCatching { secureStore.remove(SecureKey.ENCRYPTED_KLAS_PASSWORD) }
+        runCatching { clearPassword() }
             .onFailure { failure = it }
         if (!preferences.edit()
                 .remove(LegacyPreferenceKeys.KW_ID)

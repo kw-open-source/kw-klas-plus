@@ -8,25 +8,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class IosKeychainSecureStoreTest {
+    // 실제 Keychain 왕복은 서명된 앱 호스트의 IosAuthSecurityTests에서 수행한다.
     @Test
-    fun readWriteRemoveRoundTrip() = runSuspendTest {
-        val store = IosKeychainSecureStore(service = "com.icecream.kwklasplus.test.keychain.${hashCode()}")
-        val key = SecureKey.ENCRYPTED_KLAS_PASSWORD
-        try {
-            store.remove(key)
-            assertNull(store.read(key))
-
-            store.write(key, SecretValue.of("secret-value"))
-            val written = store.read(key) ?: return@runSuspendTest
-            assertEquals(SecretValue.of("secret-value"), written)
-
-            store.write(key, SecretValue.of("updated-value"))
-            assertEquals(SecretValue.of("updated-value"), store.read(key))
-
-            store.remove(key)
-            assertNull(store.read(key))
-        } catch (_: IosKeychainStoreException) {
-            return@runSuspendTest
+    fun onlyMissingItemsAreTreatedAsAbsent() {
+        assertNull(keychainReadFailure(platform.Security.errSecItemNotFound))
+        for (status in listOf(-25291, -34018, -25308)) {
+            assertEquals(status, keychainReadFailure(status)?.status)
         }
     }
 
@@ -65,7 +52,7 @@ class IosKeychainSecureStoreTest {
             store.write(SecureKey.SESSION_TOKEN, SecretValue.of("session"))
         }
         assertEquals("academic session Keychain group is unavailable", failure.message)
-        assertNull(store.read(SecureKey.SESSION_TOKEN))
+        assertFailsWith<IosKeychainStoreException> { store.read(SecureKey.SESSION_TOKEN) }
         assertFailsWith<IosKeychainStoreException> {
             store.remove(SecureKey.ENCRYPTED_KLAS_PASSWORD)
         }

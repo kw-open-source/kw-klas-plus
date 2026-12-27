@@ -91,14 +91,26 @@ class IosLibraryService(
 
     fun clearCache(onDone: () -> Unit) {
         scope.launch {
-            clearSessionCache()
-            onDone()
+            try {
+                clearSessionCache()
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (_: Exception) {
+            } finally {
+                onDone()
+            }
         }
     }
 
     suspend fun clearAll() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) return
-        clearSessionCache()
+        try {
+            clearSessionCache()
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Exception) {
+            runCatching { cache.clearTracked() }
+        }
         cachedPassword = null
         runCatching { secureStore.remove(SecureKey.LIBRARY_PASSWORD) }
         defaults.removeObjectForKey(LegacyPreferenceKeys.LIBRARY_STD_NUMBER)
@@ -150,7 +162,14 @@ class IosLibraryService(
     private suspend fun loadCredentials(): LibraryCredentials? {
         val student = storedStudentNumber()?.takeIf { it.isNotBlank() } ?: return null
         val phone = storedPhoneNumber()?.takeIf { it.isNotBlank() } ?: return null
-        val password = secureStore.read(SecureKey.LIBRARY_PASSWORD)?.reveal()
+        val storedPassword = try {
+            secureStore.read(SecureKey.LIBRARY_PASSWORD)?.reveal()
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Exception) {
+            null
+        }
+        val password = storedPassword
             ?: cachedPassword
             ?: return null
         if (password.isBlank()) return null

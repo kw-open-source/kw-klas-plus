@@ -76,8 +76,13 @@ fun Context.getLibraryPassword(): String? {
     if (password == null) {
         password = regularPrefs.getString(AppPrefs.LIBRARY_PASSWORD, null)
         if (password != null) {
-            encryptedPrefs.edit().putString(AppPrefs.LIBRARY_PASSWORD, password).apply()
-            regularPrefs.edit().let { it.remove(AppPrefs.LIBRARY_PASSWORD); it.apply() }
+            val migrated = runCatching {
+                encryptedPrefs.edit().putString(AppPrefs.LIBRARY_PASSWORD, password).commit() &&
+                    encryptedPrefs.getString(AppPrefs.LIBRARY_PASSWORD, null) == password
+            }.getOrDefault(false)
+            if (migrated) {
+                regularPrefs.edit().remove(AppPrefs.LIBRARY_PASSWORD).commit()
+            }
         }
     }
     return password
@@ -92,8 +97,8 @@ fun AppCompatActivity.lockPortraitOnPhone() {
 }
 
 fun WebView.configureAppWebView(
-    allowFileAccess: Boolean? = null,
-    allowContentAccess: Boolean? = null,
+    allowFileAccess: Boolean? = false,
+    allowContentAccess: Boolean? = false,
     supportMultipleWindows: Boolean? = null,
     javaScriptCanOpenWindowsAutomatically: Boolean = false,
     transparentBackground: Boolean = true,
