@@ -29,12 +29,14 @@ final class AppLockController: ObservableObject {
     private let authenticateBiometrics: (BiometricPurpose, String?) async -> PlatformActionResult
     private var input = ""
     private var firstNewPassword: String?
-    private var oldPassword: String?
+    private var oldPasswordVerified = false
     private var disabling = false
     private var settingsCompletion: ((Bool) -> Void)?
     private var toastTask: Task<Void, Never>?
     private var didAutoPromptBiometric = false
     private var isBiometricPromptActive = false
+    private var backgroundSince: ContinuousClock.Instant?
+    private var updatingPassword = false
     private var backgroundLockTask: Task<Void, Never>?
     private let backgroundLockDelayNanos: UInt64
 
@@ -61,18 +63,40 @@ final class AppLockController: ObservableObject {
         isAppInBackgroundOverride?() ?? (UIApplication.shared.applicationState == .background)
     }
 
+    func reconcileBackgroundLock() {
+        backgroundLockTask?.cancel()
+        backgroundLockTask = nil
+        if let start = backgroundSince, start.duration(to: .now) >= .nanoseconds(backgroundLockDelayNanos) {
+            lockAfterBackground()
+        }
+        backgroundSince = nil
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:
             guard !isBiometricPromptActive, isProcessInBackground() else { return }
+            if backgroundSince == nil { backgroundSince = .now }
             scheduleBackgroundLock()
         case .active:
-            backgroundLockTask?.cancel()
-            backgroundLockTask = nil
+            reconcileBackgroundLock()
             guard !isBiometricPromptActive, !isLibraryQrExempt else { return }
             requestUnlockIfNeeded()
         default:
             break
+        }
+    }
+
+    private func lockAfterBackground() {
+        store.isUnlocked = policy.reduce(
+            state: store.currentState(),
+            event: AppLockEventEnteredBackground.shared
+        ).unlocked
+        if (mode == .set || mode == .change || mode == .verify) && !store.isUnlocked {
+            oldPasswordVerified = false
+            firstNewPassword = nil
+            clearInput()
+            finishSettings(success: false)
         }
     }
 
@@ -86,11 +110,8 @@ final class AppLockController: ObservableObject {
                     return
                 }
                 guard !isBiometricPromptActive, isProcessInBackground() else { return }
-                let reduced = policy.reduce(
-                    state: store.currentState(),
-                    event: AppLockEventEnteredBackground.shared
-                )
-                store.isUnlocked = reduced.unlocked
+                lockAfterBackground()
+                backgroundSince = nil
             } catch {
                 return
             }
@@ -118,21 +139,32 @@ final class AppLockController: ObservableObject {
         present(.unlock, disabling: false, completion: completion)
     }
 
+    private func existingPin() -> Bool? {
+        let state = store.passwordState()
+        if state == .present { return true }
+        if state == .absent && !store.isEnabled() { return false }
+        ToastBanner.show("앱 잠금 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.")
+        return nil
+    }
+
     func presentPasswordSetup(completion: @escaping (Bool) -> Void) {
-        present(store.hasPassword() ? .change : .set, disabling: false, completion: completion)
+        guard let exists = existingPin() else { completion(false); return }
+        present(exists ? .change : .set, disabling: false, completion: completion)
     }
 
     func presentContextualPasswordSetup(completion: @escaping (Bool) -> Void) {
-        present(store.hasPassword() ? .verify : .set, disabling: false) { [weak self] success in
+        guard let exists = existingPin() else { completion(false); return }
+        present(exists ? .verify : .set, disabling: false) { [weak self] success in
             guard let self, success else { completion(false); return }
-            self.store.setEnabled(enabled: true)
+            guard self.store.trySetEnabled(enabled: true) else { completion(false); return }
             self.store.isUnlocked = true
-            completion(self.store.isEnabled() && self.store.hasPassword())
+            completion(true)
         }
     }
 
     func presentOnboardingPasswordSetup(completion: @escaping (Bool) -> Void) {
-        if store.hasPassword() {
+        guard let exists = existingPin() else { completion(false); return }
+        if exists {
             completion(true)
             return
         }
@@ -148,12 +180,12 @@ final class AppLockController: ObservableObject {
     }
 
     func cancel() {
-        guard canCancel else { return }
+        guard !updatingPassword, canCancel else { return }
         finishSettings(success: false)
     }
 
     func appendDigit(_ digit: Int) {
-        guard input.count < LockScreenMetrics.pinLength else { return }
+        guard !updatingPassword, input.count < LockScreenMetrics.pinLength else { return }
         input.append(String(digit))
         enteredDigits = input.count
         if input.count == LockScreenMetrics.pinLength {
@@ -162,7 +194,7 @@ final class AppLockController: ObservableObject {
     }
 
     func deleteDigit() {
-        guard !input.isEmpty else { return }
+        guard !updatingPassword, !input.isEmpty else { return }
         input.removeLast()
         enteredDigits = input.count
     }
@@ -184,14 +216,15 @@ final class AppLockController: ObservableObject {
     }
 
     func authenticateEnableBiometrics() async -> PlatformActionResult {
-        await runBiometricPrompt { await authenticateBiometrics(.enableBiometrics, nil) }
+        guard !isBiometricPromptActive else { return PlatformActionResultCancelled() }
+        return await runBiometricPrompt { await authenticateBiometrics(.enableBiometrics, nil) }
     }
 
     private func present(_ mode: Mode, disabling: Bool, completion: ((Bool) -> Void)?) {
         self.disabling = disabling
         settingsCompletion = completion
         firstNewPassword = nil
-        oldPassword = nil
+        oldPasswordVerified = false
         didAutoPromptBiometric = false
         self.mode = mode
         refreshChrome()
@@ -211,7 +244,7 @@ final class AppLockController: ObservableObject {
             biometricVisible = false
         case .change:
             title = "비밀번호 변경"
-            if oldPassword == nil {
+            if !oldPasswordVerified {
                 description = "현재 비밀번호를 입력해주세요."
             } else if firstNewPassword == nil {
                 description = "새로운 비밀번호 6자리를 입력해주세요."
@@ -271,17 +304,23 @@ final class AppLockController: ObservableObject {
             refreshChrome()
             return
         }
-        store.savePassword(password: value)
-        store.setEnabled(enabled: true)
+        guard store.tryCreatePassword(password: value), store.trySetEnabled(enabled: true) else {
+            showToast("앱 잠금 설정을 저장하지 못했어요.")
+            firstNewPassword = nil
+            refreshChrome()
+            return
+        }
+        firstNewPassword = nil
         store.isUnlocked = true
         showToast("비밀번호가 설정되었습니다.")
+        updatingPassword = true
         Task { await completePasswordUpdate() }
     }
 
     private func changePassword(_ value: String) {
-        if oldPassword == nil {
+        if !oldPasswordVerified {
             if store.verifyPassword(input: value) {
-                oldPassword = value
+                oldPasswordVerified = true
                 refreshChrome()
             } else {
                 showToast("현재 비밀번호가 일치하지 않습니다.")
@@ -300,15 +339,27 @@ final class AppLockController: ObservableObject {
             refreshChrome()
             return
         }
-        store.savePassword(password: value)
+        guard store.trySavePassword(password: value) else {
+            showToast("앱 잠금 설정을 저장하지 못했어요.")
+            firstNewPassword = nil
+            refreshChrome()
+            return
+        }
+        oldPasswordVerified = false
+        firstNewPassword = nil
         showToast("비밀번호가 변경되었습니다.")
+        updatingPassword = true
         Task { await completePasswordUpdate() }
     }
 
     private func verifyExisting(_ value: String) {
         if store.verifyPassword(input: value) {
             if disabling {
-                store.setEnabled(enabled: false)
+                guard store.trySetEnabled(enabled: false) else {
+                    showToast("앱 잠금 설정을 변경하지 못했어요.")
+                    clearInput()
+                    return
+                }
             }
             finishSettings(success: true)
         } else {
@@ -318,6 +369,7 @@ final class AppLockController: ObservableObject {
     }
 
     private func completePasswordUpdate() async {
+        defer { updatingPassword = false }
         if canUseBiometrics() {
             let result = await runBiometricPrompt {
                 await authenticateBiometrics(
@@ -334,8 +386,9 @@ final class AppLockController: ObservableObject {
     }
 
     private func authenticateUnlock() async {
+        guard mode == .unlock, !isBiometricPromptActive, !isLibraryQrExempt else { return }
         let result = await runBiometricPrompt { await authenticateBiometrics(.unlockApp, nil) }
-        guard mode == .unlock else { return }
+        guard mode == .unlock, !isLibraryQrExempt else { return }
         if result is PlatformActionResultSuccess {
             unlockSuccess()
         }
@@ -349,16 +402,47 @@ final class AppLockController: ObservableObject {
         return await body()
     }
 
+    private(set) var coverVisible = false
+    private var afterUnlockDismissal: ((Bool) -> Void)?
+    private var afterCoverDismiss: (() -> Void)?
+
+    func runAfterCoverDismiss(_ action: @escaping () -> Void) {
+        if coverVisible {
+            afterCoverDismiss = action
+        } else {
+            action()
+        }
+    }
+
+    func coverDidAppear() { coverVisible = true }
+
+    func coverDidDismiss() {
+        coverVisible = false
+        let onDismiss = afterCoverDismiss
+        afterCoverDismiss = nil
+        onDismiss?()
+        guard mode == nil else { return }
+        let completion = afterUnlockDismissal
+        afterUnlockDismissal = nil
+        completion?(store.isUnlocked)
+    }
+
     private func unlockSuccess() {
         store.isUnlocked = true
         let completion = settingsCompletion
         settingsCompletion = nil
         mode = nil
         disabling = false
-        completion?(true)
+        if coverVisible {
+            afterUnlockDismissal = completion
+        } else {
+            completion?(true)
+        }
     }
 
     private func finishSettings(success: Bool) {
+        oldPasswordVerified = false
+        firstNewPassword = nil
         let completion = settingsCompletion
         settingsCompletion = nil
         disabling = false

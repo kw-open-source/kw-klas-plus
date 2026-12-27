@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LibraryQrHostModifier: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var controller: LibraryQrController
     var colorScheme: ColorScheme?
 
@@ -42,6 +43,7 @@ struct LibraryQrHostModifier: ViewModifier {
                 state: $controller.settingsState,
                 onSave: controller.saveSettings
             )
+            .opacity(scenePhase == .active ? 1 : 0)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
