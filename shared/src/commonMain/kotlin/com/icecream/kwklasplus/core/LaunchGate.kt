@@ -1,9 +1,10 @@
 package com.icecream.kwklasplus.core
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.*
 import kotlinx.serialization.SerialName
@@ -35,12 +36,22 @@ data class LaunchNotice(
 private val gateJson = Json { ignoreUnknownKeys = true }
 
 internal suspend fun fetchLaunchNotice(client: HttpClient): LaunchNotice? {
-    val response = client.get("https://klasplus-gate.yuntae.in/") {
+    return client.prepareGet("https://klasplus-gate.yuntae.in/") {
         header("Cache-Control", "no-cache")
-    }
-    if (!response.status.isSuccess()) return null
-    return gateJson.decodeFromString<LaunchNotice>(response.bodyAsText()).takeIf {
-        it.isBlocked && it.title.isNotBlank() && it.message.isNotBlank()
+    }.execute { response ->
+        if (!response.status.isSuccess()) return@execute null
+        val channel = response.bodyAsChannel()
+        val bytes = ByteArray(64 * 1024 + 1)
+        var size = 0
+        while (size < bytes.size) {
+            val read = channel.readAvailable(bytes, size, bytes.size - size)
+            if (read < 0) break
+            size += read
+        }
+        if (size == bytes.size) return@execute null
+        gateJson.decodeFromString<LaunchNotice>(bytes.decodeToString(endIndex = size)).takeIf {
+            it.isBlocked && it.title.isNotBlank() && it.message.isNotBlank()
+        }
     }
 }
 
@@ -67,12 +78,13 @@ class LaunchGate internal constructor(
     private val waitForRetry: suspend () -> Unit = { delay(10.seconds) },
     private val fetch: suspend () -> LaunchNotice?,
 ) {
-    constructor() : this(CoroutineScope(Dispatchers.Main), fetch = {
+    constructor() : this(CoroutineScope(SupervisorJob() + Dispatchers.Main), fetch = {
         withContext(Dispatchers.Default) {
             HttpClient { followRedirects = false }.use { fetchLaunchNotice(it) }
         }
     })
 
+    private var requestJob: Job? = null
     private var listener: ((GateState) -> Unit)? = null
     private var state = GateState(null)
 
@@ -82,6 +94,13 @@ class LaunchGate internal constructor(
         request()
     }
 
+    fun close() {
+        listener = null
+        requestJob?.cancel()
+        requestJob = null
+        state = GateState(null)
+    }
+
     fun retry() {
         if (!state.canRetry) return
         publish(state.copy(retrying = true))
@@ -89,11 +108,16 @@ class LaunchGate internal constructor(
     }
 
     fun bypass() {
-        if (!state.retrying && state.notice?.allowBypass == true) publish(GateState(null))
+        if (!state.retrying && state.notice?.allowBypass == true) {
+            requestJob?.cancel()
+            requestJob = null
+            publish(GateState(null))
+        }
     }
 
     private fun request(manual: Boolean = false) {
-        scope.launch {
+        requestJob?.cancel()
+        requestJob = scope.launch {
             val notice = checkLaunchGate(fetch = fetch)
             if (!manual || notice == null) {
                 publish(GateState(notice))

@@ -20,8 +20,22 @@ class LaunchGateTest {
         assertNull(read(json.replace("true", "false")))
         assertNull(read(json, 503))
         assertNull(read("invalid"))
+        assertNull(read(json + " ".repeat(65536)))
         assertNull(checkLaunchGate(10) { delay(500); blocked })
         assertFailsWith<CancellationException> { checkLaunchGate { throw CancellationException() } }
+    }
+
+    @Test
+    fun closingGateCancelsFetchWithoutCancellingCaller() = runBlocking {
+        val stopped = CompletableDeferred<Unit>()
+        val gate = LaunchGate(this) {
+            try { awaitCancellation() } finally { stopped.complete(Unit) }
+        }
+        gate.start { fail("closed gate published") }
+        yield()
+        gate.close()
+        withTimeout(1000) { stopped.await() }
+        assertTrue(isActive)
     }
 
     @Test
@@ -61,16 +75,19 @@ class LaunchGateTest {
     }
 
     @Test
-    fun bypassDuringCooldownDoesNotRestoreBlock() = runBlocking {
+    fun bypassDuringCooldownCancelsWaitingCoroutineAndDoesNotRestoreBlock() = runBlocking {
         var state = GateState(null)
-        val gate = LaunchGate(this, waitForRetry = { yield() }) { blocked }
+        val cancelled = CompletableDeferred<Unit>()
+        val gate = LaunchGate(this, waitForRetry = {
+            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+        }) { blocked }
         gate.start { state = it }
         yield()
         gate.retry()
         yield()
         assertFalse(state.canRetry)
         gate.bypass()
-        coroutineContext.job.children.toList().joinAll()
+        withTimeout(1000) { cancelled.await() }
         assertNull(state.notice)
     }
 

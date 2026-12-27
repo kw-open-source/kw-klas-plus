@@ -37,6 +37,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun Intent.isNoticeLauncherIntent(): Boolean =
+    action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER) && data == null
+
 class MainActivity : AppCompatActivity() {
 
     private val entranceFinished = CompletableDeferred<Unit>()
@@ -49,7 +52,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && (application as MainApplication).notices.openNotification(this, intent)) {
+        if (savedInstanceState == null && intent.isNoticeLauncherIntent() &&
+            (application as MainApplication).notices.openNotification(this, intent)
+        ) {
             finish()
             return
         }
@@ -94,6 +99,8 @@ class MainActivity : AppCompatActivity() {
                     startupJob?.cancel()
                     cancelLoginTimers()
                     errorDialog?.dismiss()
+                    errorDialog = null
+                    isLoginActivityStarted = false
                     isHomeStarted = false
                 }
             }
@@ -105,6 +112,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun runStartup(action: suspend () -> Unit) {
         if (access.state.value.notice != null) return
+        startupJob?.cancel()
         startupJob = lifecycleScope.launch { action() }
     }
 
@@ -132,15 +140,18 @@ class MainActivity : AppCompatActivity() {
 
         if (!isNetworkConnected()) {
             awaitSplashExit()
-            var builder = MaterialAlertDialogBuilder(this)
-            builder
+            if (isFinishing || isDestroyed || errorDialog != null) return
+            val dialog = MaterialAlertDialogBuilder(this)
                 .setTitle("네트워크 연결 오류")
                 .setMessage("네트워크 연결 상태를 확인해주세요.")
                 .setPositiveButton("확인") { _, _ ->
                     finish()
                 }
                 .setCancelable(false)
-                .show()
+                .create()
+            dialog.setOnDismissListener { if (errorDialog === dialog) errorDialog = null }
+            errorDialog = dialog
+            dialog.show()
             return
         }
 
