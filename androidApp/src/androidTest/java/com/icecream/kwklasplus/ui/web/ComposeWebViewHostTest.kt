@@ -1,6 +1,15 @@
 package com.icecream.kwklasplus.ui.web
 
 import android.view.ViewGroup
+import com.icecream.kwklasplus.appDependencies
+import com.icecream.kwklasplus.configureAppWebView
+import com.icecream.kwklasplus.platform.web.AndroidBridgeMessageAdapter
+import com.icecream.kwklasplus.platform.web.AndroidWebSurface
+import com.icecream.kwklasplus.platform.web.AndroidWebSurfaceClient
+import com.icecream.kwklasplus.core.bridge.BridgeSurface
+import com.icecream.kwklasplus.core.bridge.BridgeHandlerResult
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -22,6 +31,35 @@ import org.junit.Test
 class ComposeWebViewHostTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun nativeRequestsUseDeviceWebViewAgentAndKeepSchoolToken() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val expected = android.webkit.WebSettings.getDefaultUserAgent(context)
+        assertEquals("$expected NuriwareApp", context.appDependencies.klasUserAgent.legacyHeaderValue())
+    }
+
+    @Test
+    fun navigationInvalidatesBridgeAndBlocksLocalFiles() {
+        composeRule.runOnUiThread {
+            val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            val web = WebView(context)
+            val scope = MainScope()
+            val adapter = AndroidBridgeMessageAdapter(web, BridgeSurface.HOME, scope, { BridgeHandlerResult.Success() })
+            try {
+                web.configureAppWebView()
+                assertTrue(!web.settings.allowFileAccess && !web.settings.allowContentAccess)
+                adapter.install()
+                val previous = requireNotNull(AndroidBridgeMessageAdapter.navigationGeneration(web))
+                AndroidWebSurfaceClient(AndroidWebSurface(web)).onPageStarted(web, "https://klasplus.yuntae.in/", null)
+                assertEquals(previous + 1, AndroidBridgeMessageAdapter.navigationGeneration(web))
+            } finally {
+                adapter.dispose()
+                scope.cancel()
+                web.destroy()
+            }
+        }
+    }
 
     @Test
     fun noticeBrowserButtonOverlaysBottomEndWhileLoadingInDarkMode() {
