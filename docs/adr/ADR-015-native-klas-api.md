@@ -59,3 +59,5 @@ Native와 서버 core는 HTTPS의 정확한 klas.kw.ac.kr 의 모든 경로를 �
 Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목록을 유지하지 않는다. HTTPS klas.kw.ac.kr의 새 GET·JSON POST 경로와 query를 웹 배포만으로 추가한다. 사용자정보·비표준 포트·fragment·역슬래시·제어문자·dot segment·인코딩된 path와 redirect를 차단한다. 모든 POST는 경로에 관계없이 중복 억제와 네트워크/timeout 결과 불명 정책을 적용한다. query의 percent encoding은 허용한다.
 
 추가 검증: endpoint 제한 제거 후 `./gradlew :shared:testAndroidHostTest :shared:iosSimulatorArm64Test --no-configuration-cache`로 Android 공통 321개·iOS 공통 346개, 웹 `node --test tests/*.test.cjs`로 50개가 통과했다. 이후 사용자가 Android 34·iOS 2 빌드로 실기기에서 전체 기능 정상 동작을 확인했다. 기종·OS 및 개별 시나리오 기록은 별도로 수집하지 않았다.
+
+페이지 GET의 시간 초과는 TIMEOUT, 전송 실패는 NETWORK_FAILURE로 전달한다. 쓰기 결과를 확인할 수 없는 요청에만 OUTCOME_UNKNOWN을 사용한다. 자동 재전송은 하지 않는다. 문서 전환과 동일 ID 재사용 시 이전 요청의 완료 처리로 새 요청을 제거하지 않는다. iOS WebKit 응답은 취소 시에도 기존 오류 형식으로 종료한다.
