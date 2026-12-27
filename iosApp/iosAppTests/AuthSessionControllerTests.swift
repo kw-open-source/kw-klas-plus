@@ -354,6 +354,67 @@ final class AuthSessionControllerTests: XCTestCase {
         XCTAssertFalse(controller.loginState.onboardingVisible)
     }
 
+    func testFeedPublishesRestoredTokenBeforeRequestAndReportsSameTokenOnFailure() async {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let keychain = IosKeychainSecureStore(service: suite)
+        let runtime = IosAuthRuntime.companion.createForTests(defaults: defaults, secureStore: keychain)
+        defer {
+            keychain.removeNow(key: .sessionToken)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        defaults.set("2026,1", forKey: "yearHakgi")
+        let observed = expectation(description: "session observed")
+        runtime.observeSessionToken(token: "replacement") { _ in observed.fulfill() }
+        await fulfillment(of: [observed], timeout: 5)
+        let home = IosHomeRuntime.companion.create(dependencies: runtime.dependencies)
+        let completed = expectation(description: "feed failed before network")
+        var restored: String?
+        home.refreshFeed(yearHakgi: "2026,1", userAgent: "", onSession: { token in
+            restored = token.reveal()
+        }) { status, _, requestToken in
+            XCTAssertEqual(status, "FAILED")
+            XCTAssertEqual(restored, "replacement")
+            XCTAssertEqual(requestToken?.reveal(), restored)
+            completed.fulfill()
+        }
+        await fulfillment(of: [completed], timeout: 5)
+    }
+
+    func testHomeAdoptsReplacementOnForegroundAndWhileAwaitingExpiryConfirmation() async {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let keychain = IosKeychainSecureStore(service: suite)
+        let runtime = IosAuthRuntime.companion.createForTests(defaults: defaults, secureStore: keychain)
+        let home = HomeCoordinator(authRuntime: runtime, onLogout: {})
+        defer {
+            home.dispose()
+            keychain.removeNow(key: .sessionToken)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        home.handleBootstrap(HomeBootstrapResultReady(
+            sessionToken: SecretValue.companion.of(value: "first"),
+            yearHakgi: "2026,1", yearHakgiListJoined: "2026,1",
+            timetableJson: "{}", deadlineJson: "[]", promptYearHakgiChange: false
+        ))
+        home.switchToTab("menu")
+        let second = SecretValue.companion.of(value: "second")
+        let observed = expectation(description: "session replaced")
+        runtime.observeSessionToken(token: "second") { result in
+            XCTAssertTrue(result is SessionResultActive)
+            observed.fulfill()
+        }
+        await fulfillment(of: [observed], timeout: 5)
+        home.onForeground()
+        await waitUntil { home.sessionToken?.reveal() == "second" }
+        home.handleRefresh(HomeBootstrapResultSessionExpired(requestToken: second))
+        await waitUntil { home.bootstrapPhase == .sessionExpired }
+        keychain.writeNow(key: .sessionToken, value: SecretValue.companion.of(value: "third"))
+        home.confirmSessionExpiry { XCTFail("새 세션으로 재로그인을 시도함") }
+        await waitUntil { home.bootstrapPhase == .ready && home.sessionToken?.reveal() == "third" }
+        XCTAssertEqual(keychain.readNow(key: .sessionToken)?.reveal(), "third")
+    }
+
     func testHomeSessionExpiredClearsSessionBeforeReturningToLogin() async {
         let suite = "com.icecream.kwklasplus.test.auth.expired.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -374,7 +435,11 @@ final class AuthSessionControllerTests: XCTestCase {
             authRuntime: runtime,
             networkPath: FakeNetworkPathChecker(satisfied: false)
         )
-        controller.handleHomeSessionExpired()
+        let home = HomeCoordinator(authRuntime: runtime, onLogout: {})
+        defer { home.dispose() }
+        home.handleBootstrap(HomeBootstrapResultSessionExpired(requestToken: SecretValue.companion.of(value: "session-expired")))
+        await waitUntil { home.bootstrapPhase == .sessionExpired }
+        home.confirmSessionExpiry { controller.handleHomeSessionExpired() }
         await waitUntil { controller.phase == .needsCredentials }
 
         XCTAssertEqual(controller.phase, .needsCredentials)

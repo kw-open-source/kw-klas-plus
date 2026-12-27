@@ -26,7 +26,9 @@ final class IosQrScanner {
     }
 
     static func mapBarcode(value: String?, isQr: Bool) -> QrScanResult {
-        guard let value, !value.isEmpty else { return QrScanResultCancelled() }
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return QrScanResultCancelled()
+        }
         guard isQr else { return QrScanResultFailed(reason: "unsupported_barcode_format") }
         return QrScanResultSuccess(value: value)
     }

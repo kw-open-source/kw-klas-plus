@@ -39,7 +39,7 @@ struct HomeRootView: View {
         .tint(KlasTheme.primary)
         .onAppear {
             coordinator.libraryQr = libraryQr
-            academicWidgets.attach { coordinator.openWidgetTab($0) }
+            academicWidgets.attach { [weak coordinator] in coordinator?.openWidgetTab($0) }
             coordinator.start()
             if NSClassFromString("XCTestCase") == nil { ContextualSetup.recordLaunch() }
             academicWidgets.consumeIfPossible(isAuthenticated: true, appLock: appLock)
@@ -124,7 +124,7 @@ struct HomeRootView: View {
                 coordinator: coordinator
             )
         case .sessionExpired:
-            HomeSessionExpiredView(onExit: onSessionExpired)
+            HomeSessionExpiredView { coordinator.confirmSessionExpiry(onSessionExpired) }
         case .failed(let message):
             HomeFailureView(message: message, onRetry: {
                 coordinator.reloadHome()

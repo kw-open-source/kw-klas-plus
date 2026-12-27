@@ -105,15 +105,10 @@ final class AuthSessionController: ObservableObject {
 
     func handleHomeSessionExpired() {
         authRuntime.stopSessionKeepAlive()
-        authRuntime.expireSession { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                if let credential = self.activeCredential {
-                    self.beginHttpLogin(credential: credential)
-                } else {
-                    self.beginBootstrap()
-                }
-            }
+        if let credential = activeCredential {
+            beginHttpLogin(credential: credential)
+        } else {
+            beginBootstrap()
         }
     }
 
@@ -141,7 +136,7 @@ final class AuthSessionController: ObservableObject {
         startTask?.cancel()
         if authRuntime.restoreDemo() {
             WebViewHolder.prepareDemoNetworkRules { [weak self] ready in
-                guard let self else { return }
+                guard let self, !self.startupCancelled, DemoSession.shared.active else { return }
                 self.phase = ready ? .authenticated : .blocked(.storageFailure)
             }
             return
@@ -162,7 +157,7 @@ final class AuthSessionController: ObservableObject {
     private func openDemoHome() {
         activeCredential = nil
         WebViewHolder.prepareDemoNetworkRules { [weak self] ready in
-            guard let self, DemoSession.shared.active else { return }
+            guard let self, !self.startupCancelled, DemoSession.shared.active else { return }
             if ready { self.phase = .authenticated }
             else {
                 self.authRuntime.endDemo()
@@ -172,7 +167,12 @@ final class AuthSessionController: ObservableObject {
     }
 
     func submitLogin() {
-        guard !loginState.password.isEmpty else { return }
+        guard !loginState.password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            if !loginState.password.isEmpty {
+                loginState.error = "학번 또는 비밀번호를 확인해 주세요."
+            }
+            return
+        }
         if DemoSession.shared.isDemoAccount(accountId: loginState.studentId) {
             let password = loginState.password
             guard authRuntime.beginDemo(accountId: loginState.studentId, password: password) else {

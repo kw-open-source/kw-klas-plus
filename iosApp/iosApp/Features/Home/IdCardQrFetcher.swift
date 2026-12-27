@@ -43,6 +43,7 @@ final class IdCardQrFetcher: NSObject, WKNavigationDelegate {
     }
 
     func cancel() {
+        finished = true
         timeoutTask?.cancel()
         timeoutTask = nil
         completion = nil
@@ -54,7 +55,18 @@ final class IdCardQrFetcher: NSObject, WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        if let url = navigationAction.request.url, IdCardQrWebProbe.isStudentIdQrURL(url) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        let urlString = url.absoluteString
+        if navigationAction.targetFrame?.isMainFrame != false,
+           urlString != "about:blank",
+           !originPolicy.isTrustedUrl(url: urlString) {
+            decisionHandler(.cancel)
+            return
+        }
+        if IdCardQrWebProbe.isStudentIdQrURL(url) && originPolicy.isTrustedUrl(url: urlString) {
             intercepted = true
             decisionHandler(.allow)
             Task { await self.fetchFromInterceptedURL(url) }

@@ -27,7 +27,11 @@ final class HomeTabControllerTests: XCTestCase {
 
         for tab in HomeTabController.tabIDs + ["feed"] {
             controller.select(tab)
-            pumpRunLoop()
+            waitUntil {
+                controller.selectedTab?.identifier == tab &&
+                    webView.superview === controller.selectedViewController?.view &&
+                    webView.window != nil
+            }
             let content = try XCTUnwrap(controller.selectedViewController)
             XCTAssertEqual(controller.selectedTab?.identifier, tab)
             XCTAssertTrue(controller.webView === webView)
