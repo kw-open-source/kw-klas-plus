@@ -118,6 +118,19 @@ class SessionLeaseManagerTest {
     }
 
     @Test
+    fun demoStartedDuringLeaseIgnoresRealSessionExpiry() = runBlocking {
+        val real = fixture(infoResults = listOf(SessionInfoResult.SessionExpired))
+        real.gateway.beforeResponse = { com.icecream.kwklasplus.core.demo.DemoSession.restore() }
+        try {
+            assertIs<SessionLeaseResult.Active>(real.manager.maintain())
+            assertEquals(token, real.store.session?.token)
+            assertEquals(1, real.gateway.infoCalls)
+        } finally {
+            com.icecream.kwklasplus.core.demo.DemoSession.end()
+        }
+    }
+
+    @Test
     fun staleExpiryHonorsLogoutAndRechecksReplacement() = runBlocking {
         val logout = fixture(infoResults = listOf(SessionInfoResult.SessionExpired))
         logout.gateway.beforeResponse = { logout.store.session = null }

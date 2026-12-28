@@ -149,6 +149,7 @@ internal fun isKlasLoginRedirect(location: String?): Boolean {
         location.startsWith("/") -> "https://klas.kw.ac.kr$location"
         else -> location
     }) }.getOrNull() ?: return false
-    if (url.protocol.name != "https" || url.host != "klas.kw.ac.kr" || url.port != 443) return false
+    if (url.protocol.name != "https" || !url.host.equals("klas.kw.ac.kr", ignoreCase = true) ||
+        url.user != null || url.password != null || url.port != 443) return false
     return url.encodedPath.startsWith("/usr/cmn/login/") || url.encodedPath.startsWith("/mst/cmn/login/")
 }

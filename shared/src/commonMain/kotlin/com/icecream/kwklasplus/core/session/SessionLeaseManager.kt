@@ -1,5 +1,6 @@
 package com.icecream.kwklasplus.core.session
 
+import com.icecream.kwklasplus.core.demo.DemoSession
 import com.icecream.kwklasplus.core.network.KlasUserAgent
 import com.icecream.kwklasplus.core.security.SecretValue
 import kotlinx.coroutines.sync.Mutex
@@ -117,16 +118,18 @@ class SessionLeaseManager(
     private val operationMutex = Mutex()
 
     override suspend fun maintain(): SessionLeaseResult = operationMutex.withLock {
-        val result = checkLease()
-        if (result is SessionLeaseResult.Retry && result.failure == SessionLeaseFailure.SessionChanged) {
+        val first = checkLease()
+        val result = if (first is SessionLeaseResult.Retry && first.failure == SessionLeaseFailure.SessionChanged) {
             checkLease()
-        } else result
+        } else first
+        if (DemoSession.active) demoLease() else result
     }
 
+    private fun demoLease(): SessionLeaseResult = if (!DemoSession.hasSession) SessionLeaseResult.Missing
+        else SessionLeaseResult.Active(SessionLeaseInfo(60, 60, 7200), 1_800_000, false)
+
     private suspend fun checkLease(): SessionLeaseResult {
-        if (com.icecream.kwklasplus.core.demo.DemoSession.active) return if (!com.icecream.kwklasplus.core.demo.DemoSession.hasSession) SessionLeaseResult.Missing else SessionLeaseResult.Active(
-            SessionLeaseInfo(60, 60, 7200), 1_800_000, false,
-        )
+        if (DemoSession.active) return demoLease()
         val session = when (val restored = sessionCoordinator.restore()) {
             is SessionResult.Active -> restored.session
             SessionResult.Missing -> return SessionLeaseResult.Missing
@@ -134,7 +137,10 @@ class SessionLeaseManager(
             is SessionResult.Failed -> return retry(SessionLeaseFailure.Storage)
         }
 
-        return when (val infoResult = gateway.fetchInfo(session.token, userAgent)) {
+        if (DemoSession.active) return demoLease()
+        val infoResult = gateway.fetchInfo(session.token, userAgent)
+        if (DemoSession.active) return demoLease()
+        return when (infoResult) {
             is SessionInfoResult.Success -> maintainActiveSession(session.token, infoResult.info)
             SessionInfoResult.SessionExpired -> expireSession(session.token)
             is SessionInfoResult.HttpFailure -> retry(SessionLeaseFailure.Http(infoResult.statusCode))
@@ -151,7 +157,9 @@ class SessionLeaseManager(
         if (initialInfo.remainingSeconds == 0L) return expireSession(token)
         if (!policy.shouldExtend(initialInfo)) return markActive(token, initialInfo, extended = false)
 
-        return when (val extension = gateway.extend(token, userAgent)) {
+        val extension = gateway.extend(token, userAgent)
+        if (DemoSession.active) return demoLease()
+        return when (extension) {
             SessionExtensionResult.Success -> verifyExtension(token, initialInfo)
             SessionExtensionResult.SessionExpired -> expireSession(token)
             is SessionExtensionResult.HttpFailure -> retry(SessionLeaseFailure.Http(extension.statusCode))
