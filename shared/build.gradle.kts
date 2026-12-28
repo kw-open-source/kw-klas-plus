@@ -81,7 +81,8 @@ object KotlinSourceSanitizer {
                     out.append("   "); i += 3
                     while (i < n) {
                         if (i + 2 < n && source[i] == '"' && source[i + 1] == '"' && source[i + 2] == '"') {
-                            out.append("   "); i += 3; break
+                            while (i < n && source[i] == '"') { out.append(' '); i++ }
+                            break
                         }
                         out.append(if (source[i] == '\n') '\n' else ' '); i++
                     }
