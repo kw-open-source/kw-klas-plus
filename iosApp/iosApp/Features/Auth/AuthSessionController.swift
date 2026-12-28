@@ -572,7 +572,7 @@ final class AuthSessionController: ObservableObject {
     private func loadAccountIdForLogin() {
         authRuntime.loadAccountId { [weak self] accountId in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, !self.startupCancelled else { return }
                 self.activeCredential = nil
                 self.loginState = LoginUiState(
                     onboardingVisible: accountId == nil,

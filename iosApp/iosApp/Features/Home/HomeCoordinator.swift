@@ -697,6 +697,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func reloadHome() {
+        invalidateExpiry()
         if bootstrapPhase == .ready && homeHolder != nil {
             refreshPhase = .fetching
         } else {
@@ -882,7 +883,10 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func dispose() {
-        expiryVersion += 1
+        entryRenderTimeout?.cancel()
+        toastTask?.cancel()
+        endIdCardModalIfNeeded()
+        invalidateExpiry()
         deadlineInjectionVersion += 1
         isSearchOverlayOpen = false
         qrTask?.cancel()
@@ -904,7 +908,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func confirmLogout() {
-        expiryVersion += 1
+        invalidateExpiry()
         deadlineInjectionVersion += 1
         homeHolder?.evaluate(IosWebCallbacks.shared.resetSearch())
         isSearchOverlayOpen = false
@@ -1035,7 +1039,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     private func applyReady(_ ready: HomeBootstrapResultReady) {
-        expiryVersion += 1
+        invalidateExpiry()
         deadlineInjectionVersion += 1
         sessionToken = ready.sessionToken
         yearHakgi = ready.yearHakgi
@@ -1147,6 +1151,12 @@ final class HomeCoordinator: ObservableObject {
     private var expiryVersion = 0
     private var confirmingExpiry = false
 
+    private func invalidateExpiry() {
+        expiryVersion += 1
+        confirmingExpiry = false
+        if bootstrapPhase != .sessionExpired { expiredRequestToken = nil }
+    }
+
     func confirmSessionExpiry(_ onExpired: @escaping () -> Void) {
         guard bootstrapPhase == .sessionExpired else { return }
         resolveExpiry(expiredRequestToken, onExpired: onExpired)
@@ -1168,6 +1178,7 @@ final class HomeCoordinator: ObservableObject {
                     self.injectHomeTabData()
                     return
                 }
+                self.refreshPhase = .idle
                 self.bootstrapPhase = .loading
                 self.homeRuntime.bootstrapHome(userAgent: Self.platformUserAgent()) { [weak self] result in
                     guard let self, self.expiryVersion == version else { return }
@@ -1185,6 +1196,7 @@ final class HomeCoordinator: ObservableObject {
                 }
             } else if let onExpired {
                 self.expiredRequestToken = nil
+                self.dispose()
                 onExpired()
             } else {
                 self.deadlineInjectionVersion += 1
