@@ -360,6 +360,30 @@ final class AppLockControllerTests: XCTestCase {
         XCTAssertNil(controller.mode)
     }
 
+    func testReplacedSetupCannotFinishNewUnlock() async {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        let box = ControllerBox()
+        let prompt = expectation(description: "prompt replaced")
+        let controller = AppLockController(
+            store: env.store,
+            canUseBiometrics: { true },
+            authenticateBiometrics: { _, _ in
+                env.store.isUnlocked = false
+                box.controller?.presentUnlock { _ in XCTFail("이전 설정이 잠금을 해제함") }
+                prompt.fulfill()
+                return PlatformActionResultSuccess()
+            }
+        )
+        box.controller = controller
+        controller.presentPasswordSetup { _ in }
+        for _ in 0..<2 { [1, 2, 3, 4, 5, 6].forEach(controller.appendDigit) }
+        await fulfillment(of: [prompt], timeout: 2)
+        XCTAssertEqual(controller.mode, .unlock)
+        XCTAssertFalse(env.store.isBiometricEnabled())
+        XCTAssertFalse(env.store.isUnlocked)
+    }
+
     func testSetPinBiometricPromptDoesNotOpenUnlock() async {
         let env = LockTestEnvironment()
         defer { env.tearDown() }

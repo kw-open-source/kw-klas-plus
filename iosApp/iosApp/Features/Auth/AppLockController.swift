@@ -36,7 +36,8 @@ final class AppLockController: ObservableObject {
     private var didAutoPromptBiometric = false
     private var isBiometricPromptActive = false
     private var backgroundSince: ContinuousClock.Instant?
-    private var updatingPassword = false
+    private var passwordUpdate: Task<Void, Never>?
+    private var updatingPassword: Bool { passwordUpdate != nil }
     private var backgroundLockTask: Task<Void, Never>?
     private let backgroundLockDelayNanos: UInt64
 
@@ -221,6 +222,8 @@ final class AppLockController: ObservableObject {
     }
 
     private func present(_ mode: Mode, disabling: Bool, completion: ((Bool) -> Void)?) {
+        passwordUpdate?.cancel()
+        passwordUpdate = nil
         self.disabling = disabling
         settingsCompletion = completion
         firstNewPassword = nil
@@ -304,17 +307,21 @@ final class AppLockController: ObservableObject {
             refreshChrome()
             return
         }
-        guard store.tryCreatePassword(password: value), store.trySetEnabled(enabled: true) else {
+        guard store.tryCreatePassword(password: value) else {
             showToast("앱 잠금 설정을 저장하지 못했어요.")
             firstNewPassword = nil
             refreshChrome()
             return
         }
+        guard store.trySetEnabled(enabled: true) else {
+            finishSettings(success: false)
+            ToastBanner.show("앱 잠금을 켜지 못했어요. 설정에서 저장한 비밀번호를 확인해 주세요.")
+            return
+        }
         firstNewPassword = nil
         store.isUnlocked = true
         showToast("비밀번호가 설정되었습니다.")
-        updatingPassword = true
-        Task { await completePasswordUpdate() }
+        passwordUpdate = Task { await completePasswordUpdate() }
     }
 
     private func changePassword(_ value: String) {
@@ -348,8 +355,7 @@ final class AppLockController: ObservableObject {
         oldPasswordVerified = false
         firstNewPassword = nil
         showToast("비밀번호가 변경되었습니다.")
-        updatingPassword = true
-        Task { await completePasswordUpdate() }
+        passwordUpdate = Task { await completePasswordUpdate() }
     }
 
     private func verifyExisting(_ value: String) {
@@ -369,7 +375,7 @@ final class AppLockController: ObservableObject {
     }
 
     private func completePasswordUpdate() async {
-        defer { updatingPassword = false }
+        guard !Task.isCancelled, mode == .set || mode == .change else { return }
         if canUseBiometrics() {
             let result = await runBiometricPrompt {
                 await authenticateBiometrics(
@@ -377,6 +383,7 @@ final class AppLockController: ObservableObject {
                     "생체인증을 사용하려면 인증이 필요합니다."
                 )
             }
+            guard !Task.isCancelled, mode == .set || mode == .change else { return }
             if result is PlatformActionResultSuccess {
                 store.setBiometricEnabled(enabled: true)
                 showToast("생체인증이 활성화되었습니다.")
@@ -441,6 +448,8 @@ final class AppLockController: ObservableObject {
     }
 
     private func finishSettings(success: Bool) {
+        passwordUpdate?.cancel()
+        passwordUpdate = nil
         oldPasswordVerified = false
         firstNewPassword = nil
         let completion = settingsCompletion

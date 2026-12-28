@@ -42,13 +42,18 @@ class LockActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        mode = intent.getStringExtra(MODE_EXTRA)
+        mode = (savedInstanceState?.getString(MODE_EXTRA) ?: intent.getStringExtra(MODE_EXTRA))
             ?.let { value -> Mode.entries.firstOrNull { it.name == value } }
             ?: Mode.UNLOCK
         initialMode = savedInstanceState?.getString(INITIAL_MODE_STATE)
             ?.let { value -> Mode.entries.firstOrNull { it.name == value } }
             ?: mode
 
+        if (savedInstanceState?.getBoolean(PASSWORD_SAVED_STATE) == true) {
+            setResult(Activity.RESULT_OK)
+            finish()
+            return
+        }
         updateModeUi()
         setContent {
             KlasPlusTheme {
@@ -95,13 +100,14 @@ class LockActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(MODE_EXTRA, mode.name)
+        outState.putBoolean(PASSWORD_SAVED_STATE, passwordSaved)
         outState.putString(INITIAL_MODE_STATE, initialMode.name)
         super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         val requested = intent.getStringExtra(MODE_EXTRA)
             ?.let { value -> Mode.entries.firstOrNull { it.name == value } }
         val locked = !AppLockManager.isUnlocked && AppLockManager.isAppLockEnabled(this)
@@ -117,6 +123,7 @@ class LockActivity : AppCompatActivity() {
             return
         }
         if (requested != null) {
+            setIntent(intent)
             mode = requested
             if (requested == Mode.UNLOCK) passwordSaved = false
         }
@@ -391,6 +398,7 @@ class LockActivity : AppCompatActivity() {
 
     private companion object {
         const val MODE_EXTRA = "MODE"
+        private const val PASSWORD_SAVED_STATE = "password_saved"
         private const val INITIAL_MODE_STATE = "initial_mode"
     }
 }
