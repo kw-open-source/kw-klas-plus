@@ -48,6 +48,9 @@ import com.icecream.kwklasplus.core.session.SecureSessionStore
 import com.icecream.kwklasplus.core.session.SessionCoordinator
 import com.icecream.kwklasplus.core.session.SessionLeaseManager
 import com.icecream.kwklasplus.core.session.WebCookieStore
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.useContents
+import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSDate
 import platform.Foundation.timeIntervalSince1970
@@ -60,13 +63,19 @@ object IosPlatformUserAgent {
     }
 
     fun record(value: String) {
-        if (value.isBlank() || value.any(Char::isISOControl)) return
+        if (!isValid(value)) return
         if (defaults.stringForKey(KEY) != value) defaults.setObject(value, KEY)
     }
 
-    fun current(): String = defaults.stringForKey(KEY)
-        ?.takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
-        ?: platform.Foundation.NSProcessInfo.processInfo.operatingSystemVersionString
+    fun current(): String = resolve(defaults.stringForKey(KEY))
+
+    private fun isValid(value: String) = value.isNotBlank() && value.all { it in ' '..'~' }
+
+    @OptIn(ExperimentalForeignApi::class)
+    internal fun resolve(stored: String?): String = stored?.takeIf(::isValid)
+        ?: NSProcessInfo.processInfo.operatingSystemVersion.useContents {
+            "iOS/$majorVersion.$minorVersion.$patchVersion"
+        }
 }
 
 class IosSharedDependencies(
