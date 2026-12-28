@@ -239,28 +239,15 @@ class IosAcademicWidgets(
             preferences = { dependencies.stringPreference(it) },
             store = IosAcademicWidgetDisplayStore(),
             calendarSync = tokenEncryptor?.let { dependencies.calendarSync(it) },
-            credential = {
-                try {
-                    dependencies.credentialStore.load()
-                } catch (cause: kotlinx.coroutines.CancellationException) {
-                    throw cause
-                } catch (_: Exception) {
-                    null
-                }
-            },
+            credential = { dependencies.credentialStore.load() },
             session = {
                 if (dependencies.widgetExtension) {
-                    try {
-                        dependencies.secureStore.read(SecureKey.SESSION_TOKEN)
-                    } catch (cause: kotlinx.coroutines.CancellationException) {
-                        throw cause
-                    } catch (_: Exception) {
-                        null
-                    }
+                    dependencies.secureStore.read(SecureKey.SESSION_TOKEN)
                 } else {
                     when (val restored = dependencies.sessionCoordinator.restore()) {
                         is SessionResult.Active -> restored.session.token
-                        else -> null
+                        is SessionResult.Failed -> throw restored.cause
+                        SessionResult.Missing, SessionResult.Expired -> null
                     }
                 }
             },
