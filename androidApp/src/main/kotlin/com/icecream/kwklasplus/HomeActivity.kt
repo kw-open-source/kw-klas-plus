@@ -738,6 +738,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun initWebView() {
         webView.post(Runnable {
+            if (loggingOut || isFinishing || isDestroyed) return@Runnable
             val bridgeDelegate = HomeBridgeDelegate(this)
             webView.configureAppWebView()
             webSurface?.dispose()
@@ -1127,7 +1128,7 @@ class HomeActivity : AppCompatActivity() {
                         if (isFinishing || isDestroyed || loggingOut) return@runOnUiThread
                         initWebView()
                         webView.postDelayed({
-                            if (isFinishing || isDestroyed) return@postDelayed
+                            if (loggingOut || isFinishing || isDestroyed) return@postDelayed
                             if (!openWidgetIfRequested()) switchToTab("feed")
                             loadingDialog.dismiss()
                         }, 100)
@@ -1164,6 +1165,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { getTimetableData(sessionId) }
             }.invokeOnCompletion {
                 runOnUiThread {
+                    if (loggingOut || isFinishing || isDestroyed) return@runOnUiThread
                     reloadCurrentTab()
                     hideLoading()
                 }
@@ -1195,10 +1197,10 @@ class HomeActivity : AppCompatActivity() {
                 launch { getTimetableData(sessionId) }
             }.invokeOnCompletion {
                 runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (loggingOut || isFinishing || isDestroyed) return@runOnUiThread
                     initWebView()
                     webView.postDelayed({
-                        if (isFinishing || isDestroyed) return@postDelayed
+                        if (loggingOut || isFinishing || isDestroyed) return@postDelayed
                         webView.reload()
                         hideLoading()
                     }, 100)
@@ -1359,7 +1361,7 @@ class HomeActivity : AppCompatActivity() {
                 savedValue = null,
                 allowFallback = false,
             )
-            if (isFinishing || isDestroyed) return@launch
+            if (loggingOut || isFinishing || isDestroyed) return@launch
             when (result) {
                 is AcademicTermsResult.Selected -> callback(result.availableTerms)
                 AcademicTermsResult.SessionExpired -> {
@@ -1458,7 +1460,7 @@ class HomeActivity : AppCompatActivity() {
                     if (cookies.isNullOrBlank()) {
                         finishWith("")
                     } else {
-                        lifecycleScope.launch {
+                        kotlinx.coroutines.CoroutineScope(continuation.context).launch {
                             val value = try {
                                 val result = appDependencies.idCardQrRepository.fetch(
                                     IdCardQrRequest(url, SecretValue.of(cookies)),

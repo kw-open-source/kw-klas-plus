@@ -1065,7 +1065,8 @@ class VideoBridgeDelegate(
     private val playerBridgeCodec = PlayerBridgeCodec()
 
     fun completePageLoad() {
-        videoPlayerActivity.runOnUiThread {
+        mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             videoPlayerActivity.listWebView.executeWebScript(
                 LegacyWebScripts.call(
                     LegacyWebCallback.RECEIVE_DATA,

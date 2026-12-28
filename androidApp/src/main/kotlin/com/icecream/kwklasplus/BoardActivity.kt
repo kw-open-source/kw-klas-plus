@@ -26,7 +26,6 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.JsResult
-import android.webkit.WebResourceRequest
 import android.widget.FrameLayout
 import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
@@ -135,10 +134,6 @@ class BoardActivity : AppCompatActivity() {
                 swipeLayout.isRefreshing = false
             }
 
-            override fun shouldOverrideUrlLoading(webView: WebView, webResourceRequest: WebResourceRequest): Boolean {
-                if (!webResourceRequest.isForMainFrame) return super.shouldOverrideUrlLoading(webView, webResourceRequest)
-                return super.shouldOverrideUrlLoading(webView, webResourceRequest)
-            }
         }
         if(type == "list") {
             webView.loadUrl(ProductWebUrls.boardList(title))
