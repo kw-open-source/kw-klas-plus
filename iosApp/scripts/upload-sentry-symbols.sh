@@ -39,10 +39,10 @@ if [ ! -d "${DWARF_DSYM_FOLDER_PATH:?}/${DWARF_DSYM_FILE_NAME:?}" ]; then
     exit 1
 fi
 
-if [ -z "${SENTRY_ORG:-}" ] && { [ ! -f "$properties_file" ] || ! grep -Eq '^[[:space:]]*defaults\.org[[:space:]]*=' "$properties_file"; }; then
+if [ -z "${SENTRY_ORG:-}" ] && { [ ! -f "$properties_file" ] || ! grep -Eq '^[[:space:]]*defaults\.org[[:space:]]*=[[:space:]]*[^[:space:]]' "$properties_file"; }; then
     export SENTRY_ORG=yun-taein
 fi
-if [ -z "${SENTRY_PROJECT:-}" ] && { [ ! -f "$properties_file" ] || ! grep -Eq '^[[:space:]]*defaults\.project[[:space:]]*=' "$properties_file"; }; then
+if [ -z "${SENTRY_PROJECT:-}" ] && { [ ! -f "$properties_file" ] || ! grep -Eq '^[[:space:]]*defaults\.project[[:space:]]*=[[:space:]]*[^[:space:]]' "$properties_file"; }; then
     export SENTRY_PROJECT=kw-klas-plus-ios
 fi
 exec sentry-cli debug-files upload -- "$DWARF_DSYM_FOLDER_PATH"
