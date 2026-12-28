@@ -53,7 +53,11 @@ final class SystemFilePickerPresenter: NSObject, FilePickerPresenting, UIDocumen
         }
     }
 
-    deinit { completion?(FilePickerResultCancelled()) }
+    deinit {
+        if let completion {
+            DispatchQueue.main.async { completion(FilePickerResultCancelled()) }
+        }
+    }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
         finishPending(FilePickerResultCancelled())
