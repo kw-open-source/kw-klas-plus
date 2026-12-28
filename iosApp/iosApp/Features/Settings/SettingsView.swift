@@ -40,7 +40,7 @@ final class SettingsScreenModel: ObservableObject {
 
     func setAppLockEnabled(enabled: Bool) {
         if enabled {
-            appLock.presentPasswordSetup { [weak self] success in
+            appLock.presentContextualPasswordSetup { [weak self] success in
                 self?.handleLockSetupResult(success: success, disabling: false)
             }
             return

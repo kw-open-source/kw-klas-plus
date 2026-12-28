@@ -307,6 +307,29 @@ final class AppLockControllerTests: XCTestCase {
         XCTAssertFalse(env.store.hasPassword())
     }
 
+    func testSettingsEnableVerifiesRetainedPinWithoutChangingIt() {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        XCTAssertTrue(env.store.tryCreatePassword(password: "112233"))
+        let runtime = IosAuthRuntime.companion.create(dependencies: env.dependencies)
+        let coordinator = HomeCoordinator(authRuntime: runtime, onLogout: {})
+        let lock = AppLockController(store: env.store, canUseBiometrics: { false })
+        let model = SettingsScreenModel(coordinator: coordinator, appLock: lock)
+        defer {
+            model.holder.dispose()
+            coordinator.dispose()
+        }
+
+        model.setAppLockEnabled(enabled: true)
+        XCTAssertEqual(lock.mode, .verify)
+        [0, 0, 0, 0, 0, 0].forEach(lock.appendDigit)
+        XCTAssertFalse(env.store.isEnabled())
+        [1, 1, 2, 2, 3, 3].forEach(lock.appendDigit)
+        XCTAssertTrue(env.store.isEnabled())
+        XCTAssertTrue(env.store.verifyPassword(input: "112233"))
+        XCTAssertNil(lock.mode)
+    }
+
     func testSettingsHostReadsStoreJson() {
         let env = LockTestEnvironment()
         defer { env.tearDown() }

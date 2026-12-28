@@ -155,7 +155,11 @@ final class AppLockController: ObservableObject {
 
     func presentContextualPasswordSetup(completion: @escaping (Bool) -> Void) {
         guard let exists = existingPin() else { completion(false); return }
-        present(exists ? .verify : .set, disabling: false) { [weak self] success in
+        guard exists else {
+            present(.set, disabling: false, completion: completion)
+            return
+        }
+        present(.verify, disabling: false) { [weak self] success in
             guard let self, success else { completion(false); return }
             guard self.store.trySetEnabled(enabled: true) else { completion(false); return }
             self.store.isUnlocked = true
