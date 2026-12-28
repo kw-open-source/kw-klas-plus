@@ -28,8 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
+import com.icecream.kwklasplus.core.platform.DownloadMetadata
+import com.icecream.kwklasplus.core.platform.sanitizeDownloadFileName
 import com.icecream.kwklasplus.core.platform.FileTransfer
 import com.icecream.kwklasplus.core.platform.FileTransferPolicy
 import com.icecream.kwklasplus.core.platform.FileTransferRequest
@@ -68,8 +68,7 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
             val url = safeRequest.url
             val request = DownloadManager.Request(Uri.parse(url))
 
-            val mime = resolveMimeType(url, safeRequest.mimeType)
-            request.setMimeType(mime)
+            val reportedMime = safeRequest.mimeType?.substringBefore(';')?.trim()
 
             val cookies = if (com.icecream.kwklasplus.core.bridge.KlasContentOriginPolicy().isTrustedUrl(url)) {
                 CookieManager.getInstance().getCookie(url)
@@ -77,24 +76,12 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
             safeRequest.userAgent?.let { request.addRequestHeader("User-Agent", it) }
             request.setDescription("파일 다운로드 중...")
 
-            var filename = safeRequest.suggestedFileName ?: URLUtil.guessFileName(
-                url,
-                safeRequest.contentDisposition,
-                mime,
-            )
-
-            try {
-                filename = URLDecoder.decode(
-                    filename,
-                    StandardCharsets.UTF_8.name()
-                )
-            } catch (_: Exception) {
-            }
-
-            filename =
-                filename.replace("[\\\\/:*?\"<>|]".toRegex(), "_")
-
-            if (filename.trim() in setOf("", ".", "..")) filename = "download"
+            val filename = safeRequest.suggestedFileName
+                ?: DownloadMetadata.resolvedContentDispositionFileName(safeRequest.contentDisposition, reportedMime)
+                ?: sanitizeDownloadFileName(Uri.decode(URLUtil.guessFileName(url, null, reportedMime)))
+                ?: "download"
+            val mime = resolveMimeType(filename, reportedMime)
+            request.setMimeType(mime)
             if (!cookies.isNullOrBlank()) {
                 return downloadWithCookies(safeRequest, filename, mime)
             }
@@ -144,7 +131,10 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
                         host.runOnUiThread { if (dialog.isShowing) dialog.updateProgress(percent) }
                     }
                 }
-                if (!host.isFinishing && !host.isDestroyed) showCompletionDialog(uri, filename, mime)
+                if (!host.isFinishing && !host.isDestroyed) {
+                    if (dialog.isShowing) dialog.dismiss()
+                    showCompletionDialog(uri, filename, mime)
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -229,7 +219,7 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
                     check(resolver.update(uri, values, null, null) == 1)
                     return uri
                 } catch (cause: Throwable) {
-                    resolver.delete(uri, null, null)
+                    runCatching { resolver.delete(uri, null, null) }
                     throw cause
                 }
             } finally {
@@ -398,77 +388,11 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
         }
     }
 
-    private fun resolveMimeType(
-        filenameOrUrl: String,
-        mimeType: String?
-    ): String {
-
-        if (!mimeType.isNullOrBlank() &&
-            mimeType != "application/octet-stream"
-        ) {
-            return mimeType
-        }
-
-        val ext =
-            MimeTypeMap.getFileExtensionFromUrl(
-                filenameOrUrl
-            ).lowercase()
-
-        return when (ext) {
-            "pdf" ->
-                "application/pdf"
-
-            "hwp" ->
-                "application/x-hwp"
-
-            "hwpx" ->
-                "application/haansoft-hwpx"
-
-            "doc" ->
-                "application/msword"
-
-            "docx" ->
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-            "xls" ->
-                "application/vnd.ms-excel"
-
-            "xlsx" ->
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-            "ppt" ->
-                "application/vnd.ms-powerpoint"
-
-            "pptx" ->
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-
-            "txt" ->
-                "text/plain"
-
-            "csv" ->
-                "text/csv"
-
-            "jpg",
-            "jpeg" ->
-                "image/jpeg"
-
-            "png" ->
-                "image/png"
-
-            "gif" ->
-                "image/gif"
-
-            "webp" ->
-                "image/webp"
-
-            "zip" ->
-                "application/zip"
-
-            else ->
-                MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(ext)
-                    ?: "application/octet-stream"
-        }
+    private fun resolveMimeType(filename: String, mimeType: String?): String {
+        val resolved = DownloadMetadata.resolvedMimeType(filename, mimeType)
+        if (resolved != "application/octet-stream") return resolved
+        val extension = filename.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: resolved
     }
 
     private fun openDownloadsFolder() {

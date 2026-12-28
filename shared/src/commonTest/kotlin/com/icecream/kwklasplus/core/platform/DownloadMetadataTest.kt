@@ -37,6 +37,24 @@ class DownloadMetadataTest {
     }
 
     @Test
+    fun restoresMissingExtensionWithoutReplacingAnExistingOne() {
+        val mime = "application/pdf; charset=UTF-8"
+        assertEquals("lecture.pdf", DownloadMetadata.resolvedContentDispositionFileName("filename=\"lecture\"", mime))
+        assertEquals("lecture.hwp", DownloadMetadata.resolvedContentDispositionFileName("filename=lecture.hwp", mime))
+    }
+
+    @Test
+    fun decodesLegacyNamesOnceAndSanitizesAfterDecoding() {
+        val header = "attachment; filename=\"%EA%B0%95%EC%9D%98+C%2B%2B%2F1.pdf\""
+        assertEquals("강의+C++_1.pdf", DownloadMetadata.resolvedContentDispositionFileName(header, null))
+        assertEquals(
+            "%20.pdf",
+            DownloadMetadata.resolvedContentDispositionFileName("filename=fallback.pdf; filename*=UTF-8''%2520.pdf", null),
+        )
+        assertEquals(null, DownloadMetadata.resolvedContentDispositionFileName("filename=%2E%2E", "application/pdf"))
+    }
+
+    @Test
     fun parsesRfc5987FileName() {
         assertEquals(
             "파일.pdf",

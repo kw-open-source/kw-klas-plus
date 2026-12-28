@@ -5,6 +5,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class FileTransferPolicyTest {
+    @Test fun queryPathsAndFragmentsAreNotDownloadNames() {
+        for (suffix in listOf("?next=https://cdn/doc.pdf", "#/file.pdf")) {
+            val url = "https://example.com$suffix"
+            assertEquals(null, DownloadMetadata.fileNameFromUrl(url))
+            assertEquals(false, DownloadMetadata.looksLikePdf(null, null, url))
+        }
+    }
+
+    @Test fun attachmentNameResolvesGenericMimeAndPreservesUnicode() {
+        val name = DownloadMetadata.parseContentDispositionFileName("attachment; filename*=UTF-8''📄%20%+1%-1.pdf")
+        assertEquals("📄 %+1%-1.pdf", name)
+        assertEquals("application/pdf", DownloadMetadata.resolvedMimeType(requireNotNull(name), "application/octet-stream; charset=UTF-8"))
+        assertEquals("text/plain", DownloadMetadata.resolvedMimeType("test.pdf", "text/plain; charset=UTF-8"))
+    }
+
     @Test fun rejectsDirectoryFileNames() {
         for (name in listOf(".", "..", " .. ")) kotlin.test.assertNull(sanitizeDownloadFileName(name))
     }
