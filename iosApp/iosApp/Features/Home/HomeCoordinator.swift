@@ -101,7 +101,7 @@ final class HomeCoordinator: ObservableObject {
     private(set) var yearHakgiList: [String] = []
     private(set) var timetableJson = ""
     private(set) var deadlineJson = ""
-    private var deadlineInjectionVersion = 0
+    private(set) var deadlineInjectionVersion = 0
     private var idCardRequestGeneration = 0
     @Published private(set) var currentTab = "" {
         didSet {
@@ -268,18 +268,26 @@ final class HomeCoordinator: ObservableObject {
 
     func onForeground() {
         guard bootstrapPhase == .ready else { return }
-        deadlineInjectionVersion += 1
         homeRuntime.onForeground(userAgent: Self.platformUserAgent()) { [weak self] result in
             guard let self, self.bootstrapPhase == .ready else { return }
             if let active = result as? SessionResultActive {
-                self.applySession(active.session.token)
-                if self.currentTab == "feed" { self.injectHomeTabData() }
-            } else if result is SessionResultFailed {
+                self.applyForegroundSession(active.session.token)
+                return
+            }
+            self.deadlineInjectionVersion += 1
+            if result is SessionResultFailed {
                 self.showToast("세션을 확인하지 못했습니다.")
             } else {
                 self.resolveExpiry(nil)
             }
         }
+    }
+
+    func applyForegroundSession(_ token: SecretValue) {
+        guard token != sessionToken else { return }
+        deadlineInjectionVersion += 1
+        applySession(token)
+        if currentTab == "feed" { injectHomeTabData() }
     }
 
     private func applySession(_ token: SecretValue) {

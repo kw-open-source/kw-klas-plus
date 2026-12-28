@@ -397,6 +397,9 @@ final class AuthSessionControllerTests: XCTestCase {
             yearHakgi: "2026,1", yearHakgiListJoined: "2026,1",
             timetableJson: "{}", deadlineJson: "[]", promptYearHakgiChange: false
         ))
+        let feedVersion = home.deadlineInjectionVersion
+        home.applyForegroundSession(SecretValue.companion.of(value: "first"))
+        XCTAssertEqual(home.deadlineInjectionVersion, feedVersion)
         home.switchToTab("menu")
         let second = SecretValue.companion.of(value: "second")
         let observed = expectation(description: "session replaced")
