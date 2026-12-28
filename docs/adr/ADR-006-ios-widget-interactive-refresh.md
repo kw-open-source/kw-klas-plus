@@ -21,7 +21,7 @@ Android 캘린더 위젯 새로고침은 앱과 같은 UID에서 `CalendarSyncUs
 5. 확장에는 `WKWebsiteDataStore`를 쓰지 않는다. 재인증으로 SESSION이 바뀌면 App Group에 `cookie 동기화 필요` 표시만 남기고, 메인 앱이 `SessionCoordinator.restore()`로 WebView cookie를 맞춘 뒤 표시를 지운다.
 6. SESSION과 암호화 비밀번호는 처음부터 공유 Keychain Access Group에만 둔다. 공유 그룹 probe가 실패하면 기본(타깃 App ID) 그룹에 넣지 않고 해당 키의 저장·삭제를 실패한다. iOS 앱이 미출시이므로 앱 전용 Keychain에서 공유 그룹으로의 이전을 두지 않는다. 학번·학기·timestamp는 로그인·세션 저장 때 App Group에 기록하고 로그아웃 때 지운다.
 7. 구앱으로 롤백하면 공유 Keychain SESSION을 읽지 못하므로 재로그인이 필요할 수 있다.
-8. 앱은 프로세스 시작 후 처음 전면 실행할 때 읽은 기본 WKWebView UA를 App Group UserDefaults의 `webview_default_user_agent`에 저장한다. 이 값에는 앱 버전 표식이나 인증 정보를 추가하지 않는다. 백그라운드와 위젯은 웹뷰를 생성하지 않고 저장된 값을 사용하며, 값이 없으면 기기의 OS 이름과 버전을 사용한다. 캘린더 위젯은 기존 `iOSApp_v<버전>` 표식을 요청 시 붙인다.
+8. 앱은 프로세스 시작 후 처음 전면 실행할 때 읽은 기본 WKWebView UA를 App Group UserDefaults의 `webview_default_user_agent`에 저장한다. 이 값에는 앱 버전 표식이나 인증 정보를 추가하지 않는다. 백그라운드와 위젯은 웹뷰를 생성하지 않고 저장된 값을 사용하며, 값이 없으면 기기의 OS 버전 문자열을 사용한다. 캘린더 위젯은 기존 `iOSApp_v<버전>` 표식을 요청 시 붙인다.
 
 ## 세션 동기화 계약
 
