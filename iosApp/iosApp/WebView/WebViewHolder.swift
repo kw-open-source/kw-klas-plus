@@ -229,6 +229,10 @@ final class WebViewHolder: NSObject, ObservableObject {
         return holder
     }
 
+    func endEditing() {
+        _webView?.endEditing(true)
+    }
+
     func evaluate(_ script: WebScript, completion: ((Any?) -> Void)? = nil) {
         guard !isDisposed else {
             completion?(nil)
@@ -683,8 +687,9 @@ final class WebViewHolder: NSObject, ObservableObject {
             return
         }
         webContentTerminationRetryUsed = true
+        let shouldReload = shouldReloadOnWebContentProcessDidTerminate?() ?? true
         onWebContentProcessDidTerminate?()
-        if shouldReloadOnWebContentProcessDidTerminate?() ?? true {
+        if shouldReload {
             view.reload()
         }
     }

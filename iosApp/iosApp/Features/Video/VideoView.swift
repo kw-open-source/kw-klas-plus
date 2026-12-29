@@ -13,14 +13,31 @@ final class VideoScreenModel: ObservableObject {
     weak var coordinator: HomeCoordinator?
 
     @Published var uiState = VideoPlayerUiState()
-    @Published var isPlayerVisible = false
+    @Published var isPlayerVisible = false {
+        willSet {
+            if newValue != isPlayerVisible { releaseKlasFocus() }
+        }
+    }
     @Published var showingKlas = false
     @Published private(set) var isUsingEmbeddedKlasPlayer = false {
+        willSet {
+            if newValue != isUsingEmbeddedKlasPlayer { releaseKlasFocus() }
+        }
         didSet {
             if oldValue != isUsingEmbeddedKlasPlayer {
                 coordinator?.objectWillChange.send()
             }
         }
+    }
+
+    var isKlasConfirmPresentationEnabled: Bool {
+        showingKlas || (isUsingEmbeddedKlasPlayer && isPlayerVisible)
+    }
+
+    // 포커스를 가진 WKWebView를 SwiftUI 갱신 중 옮기면 순환 갱신으로 앱이 멈춘다.
+    private func releaseKlasFocus() {
+        guard useEmbeddedKlasPlayer, !klasHolder.isDisposed else { return }
+        klasHolder.endEditing()
     }
     var useEmbeddedKlasPlayer = true
     @Published var isInPictureInPicture = false {
@@ -173,10 +190,7 @@ final class VideoScreenModel: ObservableObject {
             return !(self.isKlasOnViewerPage && (self.isPlayerVisible || self.isInPictureInPicture))
         }
         klasHolder.onWebContentProcessDidTerminate = { [weak self] in
-            guard let self else { return }
-            if self.isKlasOnViewerPage && (self.isPlayerVisible || self.isInPictureInPicture) {
-                self.klasProgressInterrupted = true
-            }
+            self?.handleKlasWebContentProcessDidTerminate()
         }
         videoHolder.onNavigationStateChange = { [weak self] state in
             self?.handleVideoNavigation(state)
@@ -503,6 +517,18 @@ final class VideoScreenModel: ObservableObject {
         isInPictureInPicture = false
         resetToLectureList()
         coordinator?.clearActiveVideoModelIfIdle()
+    }
+
+    private func handleKlasWebContentProcessDidTerminate() {
+        guard isKlasOnViewerPage, isPlayerVisible || isInPictureInPicture else { return }
+        if backgroundedAt == nil && UIApplication.shared.applicationState == .active {
+            coordinator?.showToast("강의 화면이 예기치 않게 종료되었어요. 강의를 다시 열어주세요.")
+            isInPictureInPicture = false
+            resetToLectureList()
+            coordinator?.clearActiveVideoModelIfIdle()
+        } else {
+            klasProgressInterrupted = true
+        }
     }
 
     func openExternalLink(url: String) {
@@ -1330,7 +1356,11 @@ struct VideoView: View {
             enabled: showsList,
             onBack: { model.handleBack(dismiss: { dismiss() }) }
         )
-        .webJavaScriptAlert(model.listHolder, model.klasHolder, secondaryEnabled: model.showingKlas)
+        .webJavaScriptAlert(
+            model.listHolder,
+            model.klasHolder,
+            secondaryEnabled: model.isKlasConfirmPresentationEnabled
+        )
         .webJavaScriptAlert(model.videoHolder, enabled: model.isPlayerVisible)
         .webDownloadOverlay(model.listHolder)
         .webDownloadOverlay(model.klasHolder)
@@ -1351,7 +1381,7 @@ struct VideoView: View {
         }
         .onDisappear {
             if NoticePresentation.shared.player === model { NoticePresentation.shared.player = nil }
-            if !model.isInPictureInPicture {
+            if !model.isInPictureInPicture && !model.videoHolder.isDisposed {
                 model.videoHolder.webView.alpha = 0
             }
             if model.coordinator?.presentedVideoModel === model {
