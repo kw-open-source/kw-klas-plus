@@ -2,7 +2,6 @@ package com.icecream.kwklasplus.core.notification
 
 import com.icecream.kwklasplus.core.IosSharedDependencies
 import com.icecream.kwklasplus.core.bridge.BridgeCommandHandler
-import com.icecream.kwklasplus.core.network.KlasUserAgent
 import com.icecream.kwklasplus.core.session.Clock
 import kotlinx.coroutines.*
 import platform.Foundation.NSDate
@@ -36,7 +35,6 @@ object IosReminderRuntime {
     fun install(host: IosReminderHost,dependencies: IosSharedDependencies,tokenEncryptor: com.icecream.kwklasplus.core.auth.LoginTokenEncryptor) {
         if(engine!=null)return
         this.host=host
-        com.icecream.kwklasplus.core.demo.DemoSession.onEnd { host.cancelDemo() }
         val adapter=object: ReminderPlatform {
             override fun hash(value: String)=host.hash(value)
             override suspend fun permission(kind: String)=awaitString { host.permission(kind,it) }
@@ -44,7 +42,13 @@ object IosReminderRuntime {
             override suspend fun cancel(id: String) { host.cancel(id) }
             override suspend fun cancelAll() { awaitString { host.cancelAll(it) } }
         }
-        demoEngine=com.icecream.kwklasplus.core.demo.DemoReminderFactory.create(adapter, Clock { (NSDate().timeIntervalSince1970*1000).toLong() })
+        fun newDemoEngine() = com.icecream.kwklasplus.core.demo.DemoReminderFactory.create(adapter, Clock { (NSDate().timeIntervalSince1970*1000).toLong() })
+        demoEngine = newDemoEngine()
+        com.icecream.kwklasplus.core.demo.DemoSession.onEnd {
+            demoConsent = null
+            demoEngine = newDemoEngine()
+            host.cancelDemo()
+        }
         val store=object: ReminderStore {
             override suspend fun read(): String? {
                 val result=host.readLedger()
@@ -56,13 +60,17 @@ object IosReminderRuntime {
         engine=ReminderEngine(store,adapter,ReminderIdentityProvider {
             ReminderIdentity(dependencies.stringPreference("kwID").orEmpty(),dependencies.stringPreference("yearHakgi").orEmpty(),dependencies.stringPreference("login_funnel_status")=="complete",dependencies.stringPreference("login_funnel_status") in listOf("setup","complete"))
         },SessionRefreshingReminderSource(dependencies.reminderSource) {
-            dependencies.reminderSessionRecovery(tokenEncryptor).recover({ dependencies.credentialStore.load() },KlasUserAgent.fromPlatform("KLAS+ iOS reminders"))
+            dependencies.reminderSessionRecovery(tokenEncryptor).recover({ dependencies.credentialStore.load() },dependencies.klasUserAgent())
         },Clock { (NSDate().timeIntervalSince1970*1000).toLong() },ReminderDeliveryGate { host.isBackground() })
     }
-    fun wrap(fallback: BridgeCommandHandler): BridgeCommandHandler {
-        val h=host ?: return fallback
-        val c=configurationConsent() ?: return fallback
-        return ReminderBridgeHandler(c,ReminderSettingsUi { h.openDeadlineSettings(attempt=if (com.icecream.kwklasplus.core.demo.DemoSession.active) -it else it) },fallback)
+    fun wrap(fallback: BridgeCommandHandler) = BridgeCommandHandler { command ->
+        val h = host ?: return@BridgeCommandHandler fallback.handle(command)
+        val demo = com.icecream.kwklasplus.core.demo.DemoSession.active
+        val c = configurationConsent() ?: return@BridgeCommandHandler fallback.handle(command)
+        ReminderBridgeHandler(c, ReminderSettingsUi {
+            demo == com.icecream.kwklasplus.core.demo.DemoSession.active &&
+                h.openDeadlineSettings(attempt = if (demo) -it else it)
+        }, fallback).handle(command)
     }
     private fun configurationConsent(): DeadlineNotificationConsent? {
         val h=host ?: return null
@@ -74,8 +82,9 @@ object IosReminderRuntime {
     fun beginNativeConsent(done: (Long,String)->Unit) {
         scope.launch {
             try {
+                val demo = com.icecream.kwklasplus.core.demo.DemoSession.active
                 var attempt=0L
-                val state=configurationConsent()?.request(true,ReminderSettingsUi { attempt=it;true })
+                val state=configurationConsent()?.request(true,ReminderSettingsUi { attempt=if (demo) -it else it;true })
                 done(attempt,if(state?.pending==true && attempt!=0L) "" else "알림 설정을 시작하지 못했어요.")
             } catch(cause: Exception) { if(cause is CancellationException)throw cause;done(0,"알림 설정을 시작하지 못했어요.") }
         }
@@ -101,7 +110,7 @@ object IosReminderRuntime {
     fun completeConsent(attempt: Long,done: (String)->Unit) {
         scope.launch { try {
             val demo = attempt < 0
-            if (demo && !com.icecream.kwklasplus.core.demo.DemoSession.active) { done("CANCELLED"); return@launch }
+            if (demo != com.icecream.kwklasplus.core.demo.DemoSession.active) { done("CANCELLED"); return@launch }
             val selected = if (demo) demoConsent else consent
             val status = selected?.complete(if (demo) -attempt else attempt) ?: "CANCELLED"
             if (status == "COMPLETED" && demo) {

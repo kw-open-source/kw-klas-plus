@@ -26,6 +26,7 @@ class IosLibraryCredentialCodec : LibraryCredentialCodec {
     override fun encryptPassword(password: SecretValue, secret: SecretValue): String {
         val key = secret.reveal().encodeToByteArray()
         val data = password.reveal().encodeToByteArray()
+        require(key.isNotEmpty() && data.isNotEmpty())
         val blockSize = kCCBlockSizeAES128.toInt()
         val out = ByteArray(data.size + blockSize)
         val iv = ByteArray(blockSize)

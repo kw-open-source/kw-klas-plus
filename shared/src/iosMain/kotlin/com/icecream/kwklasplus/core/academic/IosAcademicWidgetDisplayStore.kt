@@ -3,15 +3,16 @@ package com.icecream.kwklasplus.core.academic
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSBundle
+import platform.Foundation.NSDataWritingAtomic
+import platform.Foundation.NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication
 import platform.Foundation.NSFileManager
-import platform.Foundation.NSFileProtectionCompleteUntilFirstUserAuthentication
-import platform.Foundation.NSFileProtectionKey
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.Foundation.stringWithContentsOfFile
+import platform.Foundation.writeToFile
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 class IosAcademicWidgetDisplayStore(
@@ -32,14 +33,8 @@ class IosAcademicWidgetDisplayStore(
         val path = filePath() ?: return
         val payload = AcademicWidgetDisplayCodec.encode(display)
         val data = NSString.create(string = payload).dataUsingEncoding(NSUTF8StringEncoding) ?: return
-        val attributes = mapOf<Any?, Any?>(
-            NSFileProtectionKey to NSFileProtectionCompleteUntilFirstUserAuthentication,
-        )
-        val tmp = "$path.tmp"
-        fileManager.removeItemAtPath(tmp, null)
-        if (!fileManager.createFileAtPath(tmp, data, attributes)) return
-        fileManager.removeItemAtPath(path, null)
-        fileManager.moveItemAtPath(tmp, toPath = path, error = null)
+        val options = NSDataWritingAtomic or NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication
+        if (!data.writeToFile(path, options = options, error = null)) return
         defaults?.setObject(display.owner, OWNER_KEY)
         defaults?.synchronize()
     }
@@ -47,11 +42,7 @@ class IosAcademicWidgetDisplayStore(
     fun writeDemo(display: AcademicWidgetDisplay) {
         val path = filePath()?.replace(DISPLAY_FILE, "academic_widget_demo_v1.json") ?: return
         val data = NSString.create(string = AcademicWidgetDisplayCodec.encode(display)).dataUsingEncoding(NSUTF8StringEncoding) ?: return
-        val tmp = "$path.tmp"
-        fileManager.removeItemAtPath(tmp, null)
-        if (!fileManager.createFileAtPath(tmp, data, null)) return
-        fileManager.removeItemAtPath(path, null)
-        if (!fileManager.moveItemAtPath(tmp, toPath = path, error = null)) return
+        if (!data.writeToFile(path, options = NSDataWritingAtomic, error = null)) return
         defaults?.setObject(display.owner, "academic_widget_demo_owner")
         defaults?.setBool(true, "academic_widget_demo")
         defaults?.synchronize()

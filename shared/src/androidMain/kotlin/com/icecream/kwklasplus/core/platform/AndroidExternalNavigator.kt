@@ -15,6 +15,8 @@ class AndroidExternalNavigator(
             is ExternalDestination.Web -> Uri.parse(destination.url)
             is ExternalDestination.Email -> Uri.fromParts("mailto", destination.address, null)
             is ExternalDestination.Telephone -> Uri.fromParts("tel", destination.number, null)
+            is ExternalDestination.Sms -> Uri.fromParts("sms", destination.number, null)
+            is ExternalDestination.Geo -> Uri.parse("geo:" + destination.location)
             is ExternalDestination.PlatformUri -> return PlatformActionResult.Unsupported
         }
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {

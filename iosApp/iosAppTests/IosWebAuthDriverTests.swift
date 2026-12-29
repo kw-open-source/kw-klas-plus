@@ -9,6 +9,19 @@ final class IosWebAuthDriverTests: XCTestCase {
     private let loginURL = "klasauthtest://login/LoginForm.do"
     private let encryptedPassword = "encrypted-pw-\(UUID().uuidString)"
 
+    @MainActor
+    func testLoginUsesDeviceWebViewUserAgent() throws {
+        let webView = WKWebView()
+        let expected = try XCTUnwrap(webView.value(forKey: "userAgent") as? String)
+        let defaultOverride = webView.customUserAgent
+        let driver = IosWebAuthDriver(webView: webView)
+        XCTAssertEqual(webView.customUserAgent, defaultOverride)
+        XCTAssertEqual(webView.value(forKey: "userAgent") as? String, expected)
+        XCTAssertEqual(HomeCoordinator.platformUserAgent(), expected)
+        XCTAssertEqual(IosPlatformUserAgent.shared.current(), expected)
+        XCTAssertTrue(webView.navigationDelegate === driver)
+    }
+
     func testCaptchaAlertCompletesWithCaptchaRequired() {
         let handler = AuthTestSchemeHandler()
         handler.html = """

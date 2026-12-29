@@ -17,7 +17,7 @@ object DownloadMetadata {
     }
 
     fun resolvedMimeType(fileNameOrUrl: String, mimeType: String?): String {
-        val trimmed = mimeType?.trim()?.takeIf { it.isNotEmpty() }
+        val trimmed = mimeType?.substringBefore(';')?.trim()?.lowercase()
         if (!trimmed.isNullOrEmpty() && trimmed != "application/octet-stream") {
             return trimmed
         }
@@ -25,59 +25,66 @@ object DownloadMetadata {
         return MIME_BY_EXTENSION[extension] ?: "application/octet-stream"
     }
 
-    fun parseContentDispositionFileName(header: String?): String? {
+    fun resolvedContentDispositionFileName(header: String?, mimeType: String?): String? {
+        val name = sanitizeDownloadFileName(parseContentDispositionFileName(header, decodeLegacy = true))
+            ?: return null
+        return sanitizeDownloadFileName(ensureExtension(name, mimeType))
+    }
+
+    fun parseContentDispositionFileName(header: String?): String? =
+        parseContentDispositionFileName(header, decodeLegacy = false)
+
+    private fun parseContentDispositionFileName(header: String?, decodeLegacy: Boolean): String? {
         if (header.isNullOrBlank() || header.any(Char::isISOControl)) return null
         RFC5987_FILE_NAME.find(header)?.let { match ->
             return percentDecodeUtf8(match.groupValues[1].trim().trim('"'))
                 .takeIf { it.isNotBlank() }
         }
-        QUOTED_FILE_NAME.find(header)?.let { match ->
-            return match.groupValues[1].takeIf { it.isNotBlank() }
-        }
-        BARE_FILE_NAME.find(header)?.let { match ->
-            return match.groupValues[1].trim().trim('"').takeIf { it.isNotBlank() }
-        }
-        return null
+        val name = QUOTED_FILE_NAME.find(header)?.groupValues?.get(1)
+            ?: BARE_FILE_NAME.find(header)?.groupValues?.get(1)?.trim()?.trim('"')
+            ?: return null
+        if (name.isBlank()) return null
+        return if (decodeLegacy) percentDecodeUtf8(name) else name
     }
 
     internal fun fileNameFromUrl(url: String): String? {
-        val path = url.substringAfter("://", missingDelimiterValue = url)
-            .substringAfter('/')
-            .substringBefore('?')
-            .substringBefore('#')
+        val source = url.substringBefore('?').substringBefore('#')
+        val path = source.substringAfter("://", missingDelimiterValue = source)
+            .substringAfter('/', missingDelimiterValue = "")
         val last = path.substringAfterLast('/').trim()
         return last.takeIf { it.isNotEmpty() }
     }
 
     private fun ensureExtension(fileName: String, mimeType: String?): String {
         if (extensionOf(fileName).isNotEmpty()) return fileName
-        val extension = EXTENSION_BY_MIME[mimeType?.trim()?.lowercase()] ?: return fileName
+        val extension = EXTENSION_BY_MIME[mimeType?.substringBefore(';')?.trim()?.lowercase()] ?: return fileName
         return "$fileName.$extension"
     }
 
     private fun extensionOf(fileNameOrUrl: String): String {
-        val last = fileNameOrUrl.substringAfterLast('/').substringBefore('?').substringBefore('#')
+        val last = fileNameOrUrl.substringBefore('?').substringBefore('#').substringAfterLast('/')
         if ('.' !in last) return ""
         return last.substringAfterLast('.').lowercase()
     }
 
     private fun percentDecodeUtf8(value: String): String {
-        val bytes = ArrayList<Byte>(value.length)
+        val input = value.encodeToByteArray()
+        val bytes = ByteArray(input.size)
+        var count = 0
         var index = 0
-        while (index < value.length) {
-            val current = value[index]
-            if (current == '%' && index + 2 < value.length) {
-                val parsed = value.substring(index + 1, index + 3).toIntOrNull(16)
-                if (parsed != null) {
-                    bytes.add(parsed.toByte())
+        while (index < input.size) {
+            if (input[index] == '%'.code.toByte() && index + 2 < input.size) {
+                val high = input[index + 1].toInt().toChar().digitToIntOrNull(16)
+                val low = input[index + 2].toInt().toChar().digitToIntOrNull(16)
+                if (high != null && low != null) {
+                    bytes[count++] = (high * 16 + low).toByte()
                     index += 3
                     continue
                 }
             }
-            bytes.add(current.code.toByte())
-            index += 1
+            bytes[count++] = input[index++]
         }
-        return bytes.toByteArray().decodeToString()
+        return bytes.decodeToString(endIndex = count)
     }
 
     private val RFC5987_FILE_NAME =

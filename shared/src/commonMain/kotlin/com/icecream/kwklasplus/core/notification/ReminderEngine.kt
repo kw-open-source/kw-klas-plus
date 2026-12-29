@@ -24,6 +24,8 @@ class ReminderEngine(
     private var latestHomeAcceptedRequest=0L
     private var requestSequence=0L
     private var ledger: ReminderLedger?=null
+    private class CorruptLedger : IllegalStateException("STORAGE_FAILED")
+
     private suspend fun load(): ReminderLedger {
         ledger?.let { return it }
         val raw=store.read()
@@ -34,7 +36,7 @@ class ReminderEngine(
         } catch(cause: Exception) {
             if(cause is CancellationException) throw cause
             platform.cancelAll()
-            throw IllegalStateException("STORAGE_FAILED")
+            throw CorruptLedger()
         }
     }
     private suspend fun save(value: ReminderLedger) { store.write(json.encodeToString(value)); ledger=value }
@@ -50,7 +52,7 @@ class ReminderEngine(
     fun canConfigure()=identity.current().canConfigure
     suspend fun snapshot(): ReminderLedger=mutex.withLock { align() }
     suspend fun clear()=mutex.withLock {
-        val old=load()
+        val old = try { load() } catch (_: CorruptLedger) { ReminderLedger() }
         try { save(ReminderLedger(generation=old.generation+1,revision=old.revision+1,claims=old.claims)) } finally { cancelOwned(old) }
     }
     private suspend fun cancelOwned(old: ReminderLedger) {

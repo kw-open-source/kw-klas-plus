@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ $# != 1 || "$1" != android ]]; then
+    echo "Usage: $0 android" >&2
+    exit 2
+fi
+cd "$(dirname "$0")/.."
 
 if [[ "${E2E_LIVE_MEDIA:-false}" == true ]]; then
-    npm test --prefix e2e -- --target "$1"
+    exec npm test --prefix e2e -- --target "$1"
 else
-    npm test --prefix e2e -- --target "$1" --exclude-tag live-media
+    exec npm test --prefix e2e -- --target "$1" --exclude-tag live-media
 fi

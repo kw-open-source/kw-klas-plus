@@ -3,6 +3,8 @@ package com.icecream.kwklasplus.core.session
 import com.icecream.kwklasplus.core.diagnostics.*
 import com.icecream.kwklasplus.core.security.SecretValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -33,7 +35,7 @@ class SessionCoordinator(
         val stored = try {
             sessionStore.load()
         } catch (cause: Throwable) {
-            return SessionResult.Failed(cause)
+            return failure(cause)
         } ?: return SessionResult.Missing
 
         if (!policy.isUsable(stored, clock.nowEpochMillis())) {
@@ -46,7 +48,7 @@ class SessionCoordinator(
             cookieStore.setSessionCookie(stored.token)
             SessionResult.Active(stored)
         } catch (cause: Throwable) {
-            SessionResult.Failed(cause)
+            failure(cause)
         }
     }
 
@@ -60,6 +62,13 @@ class SessionCoordinator(
         } else observeLocked(token)
     }
 
+    internal suspend fun refreshIfStored(token: SecretValue): SessionResult = mutateSession {
+        val stored = sessionStore.load() ?: return@mutateSession SessionResult.Missing
+        if (!backgroundAuthenticationAllowed()) return@mutateSession SessionResult.Expired
+        if (stored.token != token) return@mutateSession SessionResult.Active(stored)
+        observeLocked(token)
+    }
+
     suspend fun observeIfCurrent(token: SecretValue, checkpoint: Long): SessionResult =
         mutateSession {
             if (checkpoint != currentGeneration() || !backgroundAuthenticationAllowed()) {
@@ -71,44 +80,86 @@ class SessionCoordinator(
         val previous = try {
             sessionStore.load()
         } catch (cause: Throwable) {
-            return SessionResult.Failed(cause)
+            return failure(cause)
         }
         val next = Session(token, clock.nowEpochMillis())
 
         return try {
-            advanceGeneration()
             sessionStore.save(next)
             cookieStore.setSessionCookie(token)
+            advanceGeneration()
             backgroundReauthenticationAllowed = true
             SessionResult.Active(next)
         } catch (cause: Throwable) {
-            restorePrevious(previous)
-            SessionResult.Failed(cause)
+            withContext(NonCancellable) { restorePrevious(previous) }
+            failure(cause)
         }
     }
 
     suspend fun expire(): SessionResult = if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
         com.icecream.kwklasplus.core.demo.DemoSession.expire()
         SessionResult.Expired
-    } else mutateSession {
-        advanceGeneration(false)
-        backgroundReauthenticationAllowed = false
-        try {
-            sessionStore.clear()
-            cookieStore.clearSessionCookie()
-            SessionResult.Expired
-        } catch (cause: Throwable) {
-            SessionResult.Failed(cause)
+    } else mutateSession { expireLocked() }
+
+    suspend fun resolveHomeExpiry(requestToken: SecretValue?, confirmed: Boolean): SessionResult {
+        if (confirmed && requestToken != null && !com.icecream.kwklasplus.core.demo.DemoSession.active) {
+            val result = expireIfStored(requestToken)
+            return if (result is SessionResult.Active) restore() else result
+        }
+        val current = restore()
+        if (current !is SessionResult.Active || current.session.token != requestToken) return current
+        if (confirmed) com.icecream.kwklasplus.core.demo.DemoSession.expire()
+        return SessionResult.Expired
+    }
+
+    suspend fun expireIfStored(token: SecretValue): SessionResult = mutateSession {
+        val stored = sessionStore.load() ?: return@mutateSession SessionResult.Missing
+        if (stored.token == token) expireLocked() else SessionResult.Active(stored)
+    }
+
+    private suspend fun clearSessionData() {
+        withContext(NonCancellable) {
+            try {
+                sessionStore.clear()
+            } finally {
+                cookieStore.clearSessionCookie()
+            }
         }
     }
 
-    private suspend fun clearExpired(): SessionResult = try {
-        advanceGeneration()
-        sessionStore.clear()
-        cookieStore.clearSessionCookie()
-        SessionResult.Expired
-    } catch (cause: Throwable) {
-        SessionResult.Failed(cause)
+    private suspend fun expireLocked(): SessionResult {
+        var generationError: Throwable? = null
+        try {
+            advanceGeneration(false)
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (cause: Throwable) {
+            generationError = cause
+        }
+        backgroundReauthenticationAllowed = false
+        return try {
+            clearSessionData()
+            generationError?.let(::failure) ?: SessionResult.Expired
+        } catch (cause: Throwable) {
+            failure(cause)
+        }
+    }
+
+    private suspend fun clearExpired(): SessionResult {
+        var generationError: Throwable? = null
+        try {
+            advanceGeneration()
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (cause: Throwable) {
+            generationError = cause
+        }
+        return try {
+            clearSessionData()
+            generationError?.let(::failure) ?: SessionResult.Expired
+        } catch (cause: Throwable) {
+            failure(cause)
+        }
     }
 
     private fun currentGeneration(): Long = mutationGuard?.generation() ?: generation
@@ -130,14 +181,18 @@ class SessionCoordinator(
     } catch (cause: CancellationException) {
         throw cause
     } catch (cause: Throwable) {
-        SessionResult.Failed(cause)
+        failure(cause)
+    }
+
+    private fun failure(cause: Throwable): SessionResult.Failed {
+        if (cause is CancellationException) throw cause
+        return SessionResult.Failed(cause)
     }
 
     private suspend fun restorePrevious(previous: Session?) {
         runCatching {
             if (previous == null) {
-                sessionStore.clear()
-                cookieStore.clearSessionCookie()
+                clearSessionData()
             } else {
                 sessionStore.save(previous)
                 cookieStore.setSessionCookie(previous.token)

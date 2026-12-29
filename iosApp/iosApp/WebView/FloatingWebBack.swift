@@ -32,39 +32,43 @@ private struct FloatingWebBack: ViewModifier {
     func body(content: Content) -> some View {
         let activeLayout = layout.flatMap { $0.url == readyURL ? $0 : nil }
 
-        content
-            .overlay(alignment: .topLeading) {
-                if let activeLayout {
-                    backButton
-                        .padding(.leading, 16)
-                        .padding(.top, 4)
-                        .frame(maxWidth: activeLayout.maxWidth, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .center)
+        if holder.isDisposed {
+            content
+        } else {
+            content
+                .overlay(alignment: .topLeading) {
+                    if let activeLayout {
+                        backButton
+                            .padding(.leading, 16)
+                            .padding(.top, 4)
+                            .frame(maxWidth: activeLayout.maxWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
                 }
-            }
-            .toolbar(activeLayout == nil ? .visible : .hidden, for: .navigationBar)
-            .onReceive(holder.webView.publisher(for: \.url)) { documentURL = $0 }
-            .task(id: readyURL) {
-                guard let url = readyURL else {
-                    layout = nil
-                    return
+                .toolbar(activeLayout == nil ? .visible : .hidden, for: .navigationBar)
+                .onReceive(holder.webView.publisher(for: \.url)) { documentURL = $0 }
+                .task(id: readyURL) {
+                    guard let url = readyURL else {
+                        layout = nil
+                        return
+                    }
+                    let generation = holder.navigationGeneration
+                    let view = holder.webView
+                    let result = try? await view.callAsyncJavaScript(
+                        "return window.klasEnableFloatingBack?.(expectedURL) ?? null",
+                        arguments: ["expectedURL": url.absoluteString],
+                        in: nil,
+                        contentWorld: .page
+                    )
+                    guard !Task.isCancelled, holder.navigationGeneration == generation,
+                          view.url == url, !holder.isDisposed else { return }
+                    guard let width = result as? Double, width.isFinite, (320...2048).contains(width) else {
+                        layout = nil
+                        return
+                    }
+                    layout = Layout(url: url, maxWidth: CGFloat(width))
                 }
-                let generation = holder.navigationGeneration
-                let view = holder.webView
-                let result = try? await view.callAsyncJavaScript(
-                    "return window.klasEnableFloatingBack?.(expectedURL) ?? null",
-                    arguments: ["expectedURL": url.absoluteString],
-                    in: nil,
-                    contentWorld: .page
-                )
-                guard !Task.isCancelled, holder.navigationGeneration == generation,
-                      view.url == url, !holder.isDisposed else { return }
-                guard let width = result as? Double, width.isFinite, (320...2048).contains(width) else {
-                    layout = nil
-                    return
-                }
-                layout = Layout(url: url, maxWidth: CGFloat(width))
-            }
+        }
     }
 
     private var backButton: some View {

@@ -101,7 +101,8 @@ final class HomeCoordinator: ObservableObject {
     private(set) var yearHakgiList: [String] = []
     private(set) var timetableJson = ""
     private(set) var deadlineJson = ""
-    private var deadlineInjectionVersion = 0
+    private(set) var deadlineInjectionVersion = 0
+    private var idCardRequestGeneration = 0
     @Published private(set) var currentTab = "" {
         didSet {
             if currentTab == "menu" && oldValue != "menu" {
@@ -111,9 +112,9 @@ final class HomeCoordinator: ObservableObject {
     }
 
     private let routeFactory = AppRouteFactory(
-        webPolicy: ExternalNavigationPolicy(maximumLength: 2048)
+        webPolicy: ExternalNavigationPolicy(allowAndroidLinks: false, maximumLength: 2048)
     )
-    private let navigator = IosExternalNavigator.companion.system()
+    private let navigator: IosExternalNavigator
     private static let dateTimeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -161,8 +162,10 @@ final class HomeCoordinator: ObservableObject {
         attendanceRepository: AttendanceRepository? = nil,
         prepareCheckIn: ((QrPreparationRequest, SecretValue) async -> QrPreparationResult)? = nil,
         checkIn: ((QrAttendancePayload, SecretValue, SecretValue) async -> QrCheckInResult)? = nil,
+        navigator: IosExternalNavigator = IosExternalNavigator.companion.system(),
         contextualSetup: ContextualSetup? = nil
     ) {
+        self.navigator = navigator
         self.contextualSetup = contextualSetup ?? ContextualSetup()
         let dependencies = authRuntime.dependencies
         self.homeRuntime = IosHomeRuntime.companion.create(
@@ -265,8 +268,32 @@ final class HomeCoordinator: ObservableObject {
 
     func onForeground() {
         guard bootstrapPhase == .ready else { return }
-        homeRuntime.onForeground(userAgent: Self.platformUserAgent())
+        homeRuntime.onForeground(userAgent: Self.platformUserAgent()) { [weak self] result in
+            guard let self, self.bootstrapPhase == .ready else { return }
+            if let active = result as? SessionResultActive {
+                self.applyForegroundSession(active.session.token)
+                return
+            }
+            self.deadlineInjectionVersion += 1
+            if result is SessionResultFailed {
+                self.showToast("세션을 확인하지 못했습니다.")
+            } else {
+                self.resolveExpiry(nil)
+            }
+        }
+    }
+
+    func applyForegroundSession(_ token: SecretValue) {
+        guard token != sessionToken else { return }
+        deadlineInjectionVersion += 1
+        applySession(token)
         if currentTab == "feed" { injectHomeTabData() }
+    }
+
+    private func applySession(_ token: SecretValue) {
+        sessionToken = token
+        homeHolder?.evaluate(IosWebCallbacks.shared.receiveToken(token: token.reveal()))
+        homeHolder?.evaluate(IosWebCallbacks.shared.setLocalStorage(key: "klasSessionToken", value: token.reveal()))
     }
 
     func reloadCurrentTab(usingOverlay: Bool = false) {
@@ -375,7 +402,9 @@ final class HomeCoordinator: ObservableObject {
     func injectHomePageLoad() {
         guard let holder = homeHolder, let token = sessionToken else { return }
         currentTab = Self.homeTab(fromUrl: holder.webView.url?.absoluteString ?? "", fallback: currentTab)
-        holder.evaluate(IosWebCallbacks.shared.receiveToken(token: token.reveal()))
+        if currentTab != "feed" {
+            holder.evaluate(IosWebCallbacks.shared.receiveToken(token: token.reveal()))
+        }
         injectHomeTabData()
         if hasPresentedHome { isPageLoading = false }
         else { awaitEntryRender(holder) }
@@ -393,12 +422,17 @@ final class HomeCoordinator: ObservableObject {
             let version = deadlineInjectionVersion
             let term = yearHakgi
             let navigation = holder.navigationGeneration
-            homeRuntime.refreshFeed(yearHakgi: term, userAgent: Self.platformUserAgent()) { [weak self, weak holder] status, json in
+            homeRuntime.refreshFeed(yearHakgi: term, userAgent: Self.platformUserAgent(), onSession: { [weak self, weak holder] token in
+                guard let self, let holder, self.homeHolder === holder,
+                      self.deadlineInjectionVersion == version, holder.navigationGeneration == navigation,
+                      self.currentTab == "feed", self.yearHakgi == term else { return }
+                self.applySession(token)
+            }) { [weak self, weak holder] status, json, requestToken in
                 guard let self, let holder, self.homeHolder === holder,
                       self.deadlineInjectionVersion == version, holder.navigationGeneration == navigation,
                       self.currentTab == "feed", self.yearHakgi == term else { return }
                 if status == "SESSION_EXPIRED" {
-                    self.bootstrapPhase = .sessionExpired
+                    self.resolveExpiry(requestToken)
                     return
                 }
                 if !json.isEmpty { self.deadlineJson = json }
@@ -413,9 +447,6 @@ final class HomeCoordinator: ObservableObject {
                 if status == "FAILED" { self.showToast("할 일을 불러오지 못했어요. 화면을 당겨 다시 시도해 주세요.") }
             }
             holder.evaluate(IosWebCallbacks.shared.receiveTimetable(json: timetableJson))
-            if let token = sessionToken {
-                holder.evaluate(IosWebCallbacks.shared.setLocalStorage(key: "klasSessionToken", value: token.reveal()))
-            }
         case "timetable":
             holder.evaluate(
                 IosWebCallbacks.shared.updateYearHakgiButtonText(
@@ -544,7 +575,14 @@ final class HomeCoordinator: ObservableObject {
         let resolution = routeFactory.web(url: url, session: sessionToken)
         guard resolution is AppRouteResolutionAccepted else { return }
 
-        path.append(Self.webDestination(url: url, fromNoticeList: fromNoticeList))
+        let destination = Self.webDestination(url: url, fromNoticeList: fromNoticeList)
+        if case let .link(target) = destination,
+           !TrustedOriginPolicy(trustedOrigins: TrustedOriginPolicy.companion.DEFAULT_TRUSTED_ORIGINS).isTrustedUrl(url: target),
+           !KlasContentOriginPolicy().isTrustedUrl(url: target) {
+            openExternal(url: target)
+            return
+        }
+        path.append(destination)
     }
 
     static func webDestination(url: String, fromNoticeList: Bool) -> HomeDestination {
@@ -667,6 +705,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func reloadHome() {
+        invalidateExpiry()
         if bootstrapPhase == .ready && homeHolder != nil {
             refreshPhase = .fetching
         } else {
@@ -700,9 +739,12 @@ final class HomeCoordinator: ObservableObject {
         UIScreen.main.brightness = 1.0
         homeHolder?.webView.allowsBackForwardNavigationGestures = false
 
+        idCardRequestGeneration += 1
+        let generation = idCardRequestGeneration
         let state = IdCardQrRequestState()
         let notifyWeb: () -> Void = { [weak self] in
-            self?.homeHolder?.evaluate(
+            guard let self, self.isIdCardModalActive, self.idCardRequestGeneration == generation else { return }
+            self.homeHolder?.evaluate(
                 IosWebCallbacks.shared.receiveIdCardQRValue(
                     libraryQR: state.libraryQR,
                     idCardQR: state.studentQR
@@ -710,16 +752,18 @@ final class HomeCoordinator: ObservableObject {
             )
         }
 
-        libraryService.getLibraryQrData { result in
+        libraryService.getLibraryQrData { [weak self] result in
+            guard let self, self.isIdCardModalActive, self.idCardRequestGeneration == generation else { return }
             state.libraryQR = (result as? LibraryQrResultSuccess)?.data.values["qr_code"] ?? ""
             notifyWeb()
         }
 
         idCardProbe?.cancel()
         let probe = IdCardQrFetcher(repository: idCardQrRepository) { [weak self] value in
+            guard let self, self.isIdCardModalActive, self.idCardRequestGeneration == generation else { return }
             state.studentQR = value
             notifyWeb()
-            self?.idCardProbe = nil
+            self.idCardProbe = nil
         }
         idCardProbe = probe
         probe.start()
@@ -805,7 +849,8 @@ final class HomeCoordinator: ObservableObject {
                 return
             }
             if prepared is QrPreparationResultSessionExpired {
-                presentQrSessionExpired()
+                qrPhase = .idle
+                resolveExpiry(session)
                 return
             }
             showToast("출석 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.")
@@ -846,6 +891,11 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func dispose() {
+        entryRenderTimeout?.cancel()
+        toastTask?.cancel()
+        endIdCardModalIfNeeded()
+        invalidateExpiry()
+        deadlineInjectionVersion += 1
         isSearchOverlayOpen = false
         qrTask?.cancel()
         qrTask = nil
@@ -866,6 +916,8 @@ final class HomeCoordinator: ObservableObject {
     }
 
     func confirmLogout() {
+        invalidateExpiry()
+        deadlineInjectionVersion += 1
         homeHolder?.evaluate(IosWebCallbacks.shared.resetSearch())
         isSearchOverlayOpen = false
         homeRuntime.logout { [weak self] in
@@ -951,8 +1003,8 @@ final class HomeCoordinator: ObservableObject {
             bootstrapPhase = .emptyTerms
             return
         }
-        if result is HomeBootstrapResultSessionExpired {
-            bootstrapPhase = .sessionExpired
+        if let expired = result as? HomeBootstrapResultSessionExpired {
+            resolveExpiry(expired.requestToken)
             return
         }
         if let failure = result as? HomeBootstrapResultFailure {
@@ -982,9 +1034,9 @@ final class HomeCoordinator: ObservableObject {
             bootstrapPhase = .emptyTerms
             return
         }
-        if result is HomeBootstrapResultSessionExpired {
+        if let expired = result as? HomeBootstrapResultSessionExpired {
             refreshPhase = .idle
-            bootstrapPhase = .sessionExpired
+            resolveExpiry(expired.requestToken)
             return
         }
         isPageLoading = false
@@ -995,6 +1047,8 @@ final class HomeCoordinator: ObservableObject {
     }
 
     private func applyReady(_ ready: HomeBootstrapResultReady) {
+        invalidateExpiry()
+        deadlineInjectionVersion += 1
         sessionToken = ready.sessionToken
         yearHakgi = ready.yearHakgi
         yearHakgiList = ready.yearHakgiListJoined.split(separator: "&").map(String.init)
@@ -1023,11 +1077,14 @@ final class HomeCoordinator: ObservableObject {
         homeHolder = holder
     }
 
-    static func platformUserAgent() -> String {
-        (WKWebView().value(forKey: "userAgent") as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfEmpty ?? "Mozilla/5.0"
-    }
+    static func platformUserAgent() -> String { cachedUserAgent }
+
+    private static let cachedUserAgent: String = {
+        if let value = WKWebView().value(forKey: "userAgent") as? String {
+            IosPlatformUserAgent.shared.record(value: value.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return IosPlatformUserAgent.shared.current()
+    }()
 
     private func scanAndCheckIn(payload: QrAttendancePayload, session: SecretValue) async {
         let scan = await performScan()
@@ -1053,7 +1110,8 @@ final class HomeCoordinator: ObservableObject {
             )
             return
         }
-        guard let success = scan as? QrScanResultSuccess else {
+        guard let success = scan as? QrScanResultSuccess,
+              !success.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             qrScanLaunchGuard.release()
             return
         }
@@ -1097,10 +1155,64 @@ final class HomeCoordinator: ObservableObject {
         qrPhase = .result(title: title, message: message)
     }
 
-    private func presentQrSessionExpired() {
-        path = NavigationPath()
-        qrPhase = .idle
-        bootstrapPhase = .sessionExpired
+    private var expiredRequestToken: SecretValue?
+    private var expiryVersion = 0
+    private var confirmingExpiry = false
+
+    private func invalidateExpiry() {
+        expiryVersion += 1
+        confirmingExpiry = false
+        if bootstrapPhase != .sessionExpired { expiredRequestToken = nil }
+    }
+
+    func confirmSessionExpiry(_ onExpired: @escaping () -> Void) {
+        guard bootstrapPhase == .sessionExpired else { return }
+        resolveExpiry(expiredRequestToken, onExpired: onExpired)
+    }
+
+    private func resolveExpiry(_ token: SecretValue?, onExpired: (() -> Void)? = nil) {
+        guard !confirmingExpiry else { return }
+        confirmingExpiry = onExpired != nil
+        expiryVersion += 1
+        let version = expiryVersion
+        homeRuntime.resolveHomeExpiry(requestToken: token, confirmed: confirmingExpiry) { [weak self] result in
+            guard let self, version == self.expiryVersion else { return }
+            self.confirmingExpiry = false
+            if let active = result as? SessionResultActive {
+                self.expiredRequestToken = nil
+                self.applySession(active.session.token)
+                if self.homeHolder != nil && self.refreshPhase != .fetching {
+                    self.bootstrapPhase = .ready
+                    self.injectHomeTabData()
+                    return
+                }
+                self.refreshPhase = .idle
+                self.bootstrapPhase = .loading
+                self.homeRuntime.bootstrapHome(userAgent: Self.platformUserAgent()) { [weak self] result in
+                    guard let self, self.expiryVersion == version else { return }
+                    if self.bootstrapPhase == .loading, let failure = result as? HomeBootstrapResultFailure {
+                        self.bootstrapPhase = .failed(failure.message)
+                    } else {
+                        self.handleRefresh(result)
+                    }
+                }
+            } else if result is SessionResultFailed {
+                if self.bootstrapPhase == .loading {
+                    self.bootstrapPhase = .failed("세션을 확인하지 못했습니다.")
+                } else {
+                    self.showToast("세션을 확인하지 못했습니다.")
+                }
+            } else if let onExpired {
+                self.expiredRequestToken = nil
+                self.dispose()
+                onExpired()
+            } else {
+                self.deadlineInjectionVersion += 1
+                self.expiredRequestToken = token
+                self.path = NavigationPath()
+                self.bootstrapPhase = .sessionExpired
+            }
+        }
     }
 
     private func prepareAttendance(
@@ -1197,10 +1309,6 @@ final class HomeCoordinator: ObservableObject {
         let values = rejected.messages as? [String] ?? (rejected.messages as? NSArray as? [String]) ?? []
         return values.joined(separator: " ")
     }
-}
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 final class HomeBridgeHostAdapter: HomeBridgeHost {

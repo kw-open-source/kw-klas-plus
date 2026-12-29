@@ -16,7 +16,12 @@ import kotlin.test.assertNull
 
 class AndroidCredentialStoreTest {
     @Test
-    fun clearPasswordPreservesAccountIdAndRemovesLegacyFallbacks() = runBlocking {
+    fun clearPasswordPreservesAccountIdAndRemovesLegacyFallbacks() = verifyClear(false)
+
+    @Test
+    fun logoutRemovesAccountAndLegacyFallbacks() = verifyClear(true)
+
+    private fun verifyClear(logout: Boolean) = runBlocking {
         val preferences = InMemorySharedPreferences().apply {
             edit()
                 .putString(LegacyPreferenceKeys.KW_ID, "2020123456")
@@ -38,9 +43,9 @@ class AndroidCredentialStoreTest {
             legacySource,
         )
 
-        store.clearPassword()
+        if (logout) store.clear() else store.clearPassword()
 
-        assertEquals("2020123456", store.loadAccountId())
+        assertEquals(if (logout) null else "2020123456", store.loadAccountId())
         assertNull(store.load())
         assertNull(secrets.read(SecureKey.ENCRYPTED_KLAS_PASSWORD))
         assertNull(preferences.getString(LegacyPreferenceKeys.KW_PASSWORD, null))

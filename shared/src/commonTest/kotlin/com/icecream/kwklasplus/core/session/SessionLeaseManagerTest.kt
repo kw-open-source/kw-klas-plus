@@ -117,6 +117,48 @@ class SessionLeaseManagerTest {
         )
     }
 
+    @Test
+    fun demoStartedDuringLeaseIgnoresRealSessionExpiry() = runBlocking {
+        val real = fixture(infoResults = listOf(SessionInfoResult.SessionExpired))
+        real.gateway.beforeResponse = { com.icecream.kwklasplus.core.demo.DemoSession.restore() }
+        try {
+            assertIs<SessionLeaseResult.Active>(real.manager.maintain())
+            assertEquals(token, real.store.session?.token)
+            assertEquals(1, real.gateway.infoCalls)
+        } finally {
+            com.icecream.kwklasplus.core.demo.DemoSession.end()
+        }
+    }
+
+    @Test
+    fun staleExpiryHonorsLogoutAndRechecksReplacement() = runBlocking {
+        val logout = fixture(infoResults = listOf(SessionInfoResult.SessionExpired))
+        logout.gateway.beforeResponse = { logout.store.session = null }
+        assertEquals(SessionLeaseResult.Missing, logout.manager.maintain())
+
+        val replacement = Session(SecretValue.of("replacement"), 1L)
+        val login = fixture(infoResults = listOf(SessionInfoResult.SessionExpired, SessionInfoResult.Success(info(7200))))
+        login.gateway.beforeResponse = { login.store.session = replacement }
+        assertIs<SessionLeaseResult.Active>(login.manager.maintain())
+        assertEquals(2, login.gateway.infoCalls)
+        assertEquals(replacement.token, login.store.session?.token)
+    }
+
+    @Test
+    fun activeLeaseResponseRechecksReplacementAndHonorsLogout() = runBlocking {
+        val logout = fixture(infoResults = listOf(SessionInfoResult.Success(info(7_200L))))
+        logout.gateway.beforeResponse = { logout.store.session = null }
+        assertEquals(SessionLeaseResult.Missing, logout.manager.maintain())
+
+        val replacement = Session(SecretValue.of("replacement"), 1L)
+        val login = fixture(infoResults = listOf(SessionInfoResult.Success(info(7_200L)), SessionInfoResult.Success(info(7_200L))))
+        login.gateway.beforeResponse = { login.store.session = replacement }
+        val active = assertIs<SessionLeaseResult.Active>(login.manager.maintain())
+        assertEquals(2, login.gateway.infoCalls)
+        assertEquals(replacement.token, login.store.session?.token)
+        assertEquals(7_200L, active.info.remainingSeconds)
+    }
+
     private fun fixture(
         stored: Session? = Session(token, 1L),
         now: Long = 10_000L,
@@ -154,6 +196,7 @@ class SessionLeaseManagerTest {
     ) : SessionLeaseGateway {
         private val infos = ArrayDeque(infoResults)
         private val extensions = ArrayDeque(extensionResults)
+        var beforeResponse: () -> Unit = {}
         var infoCalls = 0
         var extensionCalls = 0
 
@@ -162,6 +205,7 @@ class SessionLeaseManagerTest {
             userAgent: KlasUserAgent,
         ): SessionInfoResult {
             infoCalls += 1
+            beforeResponse()
             return infos.removeFirst()
         }
 

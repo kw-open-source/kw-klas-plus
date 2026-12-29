@@ -64,6 +64,7 @@ internal class LaunchAccess : Application.ActivityLifecycleCallbacks {
     override fun onActivityDestroyed(activity: Activity) {
         activities--
         if (activities == 0 && activity.isFinishing && !activity.isChangingConfigurations) {
+            gate.close()
             gate = LaunchGate()
             state.value = GateState(null)
         }

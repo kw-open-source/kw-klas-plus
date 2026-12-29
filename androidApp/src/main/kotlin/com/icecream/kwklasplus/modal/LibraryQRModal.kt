@@ -141,8 +141,9 @@ class LibraryQRModal : KlasBottomSheetDialogFragment() {
         countDownTimer?.cancel()
         val account = loadAccount()
         if (account == null) {
+            val ctx = context ?: return
             Toast.makeText(
-                requireContext(),
+                ctx,
                 "QR 코드를 새로고침할 수 없습니다. 설정을 확인해주세요.",
                 Toast.LENGTH_SHORT,
             ).show()
@@ -217,8 +218,9 @@ class LibraryQRModal : KlasBottomSheetDialogFragment() {
         }
         uiState = uiState.copy(loading = false, bitmap = null)
         countDownTimer?.cancel()
-        if (isWidget) return
-        MaterialAlertDialogBuilder(requireContext())
+        if (isWidget || !isAdded) return
+        val ctx = context ?: return
+        MaterialAlertDialogBuilder(ctx)
             .setTitle("오류")
             .setMessage(
                 "도서관 출입증 정보를 가져올 수 없습니다. 설정에서 입력한 정보가 올바른지 확인한 후 다시 시도해주세요.",

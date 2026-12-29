@@ -6,10 +6,17 @@ if [ "${CONFIGURATION:-}" != Release ] || [ "${PLATFORM_NAME:-}" != iphoneos ]; 
     exit 0
 fi
 
-if [ "${SENTRY_AUTO_UPLOAD:-true}" = false ]; then
-    echo "Skipping Sentry symbols: SENTRY_AUTO_UPLOAD=false."
-    exit 0
-fi
+case "${SENTRY_AUTO_UPLOAD:-true}" in
+    [Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|1) ;;
+    [Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|0)
+        echo "Skipping Sentry symbols (upload disabled)."
+        exit 0
+        ;;
+    *)
+        echo "error: Invalid SENTRY_AUTO_UPLOAD value: ${SENTRY_AUTO_UPLOAD}" >&2
+        exit 1
+        ;;
+esac
 
 properties_file="${SRCROOT:?}/../sentry.properties"
 if [ -f "$properties_file" ]; then
@@ -32,6 +39,10 @@ if [ ! -d "${DWARF_DSYM_FOLDER_PATH:?}/${DWARF_DSYM_FILE_NAME:?}" ]; then
     exit 1
 fi
 
-export SENTRY_ORG=yun-taein
-export SENTRY_PROJECT=kw-klas-plus-ios
-exec sentry-cli debug-files upload "$DWARF_DSYM_FOLDER_PATH"
+if [ -z "${SENTRY_ORG:-}" ] && { [ ! -f "$properties_file" ] || ! grep -Eq '^[[:space:]]*defaults\.org[[:space:]]*=[[:space:]]*[^[:space:]]' "$properties_file"; }; then
+    export SENTRY_ORG=yun-taein
+fi
+if [ -z "${SENTRY_PROJECT:-}" ] && { [ ! -f "$properties_file" ] || ! grep -Eq '^[[:space:]]*defaults\.project[[:space:]]*=[[:space:]]*[^[:space:]]' "$properties_file"; }; then
+    export SENTRY_PROJECT=kw-klas-plus-ios
+fi
+exec sentry-cli debug-files upload -- "$DWARF_DSYM_FOLDER_PATH"

@@ -148,6 +148,17 @@ class IosAcademicWidgetSessionContractTest {
     }
 
     @Test
+    fun calendarReadFailureRetainsRetryStatus() = runSuspendTest {
+        NSFileManager.defaultManager.createDirectoryAtPath(tmp, true, null, null)
+        val widgets = widgets(
+            session = { error("storage unavailable") },
+            fetch = { error("unexpected fetch") },
+        )
+        assertTrue(widgets.syncCalendar("test"))
+        assertEquals(WidgetSyncStatus.RETRY, widgets.snapshot()?.calendarStatus)
+    }
+
+    @Test
     fun calendarSyncDiscardsNeedsLoginAfterForeignRevisionBump() = runSuspendTest {
         NSFileManager.defaultManager.createDirectoryAtPath(tmp, true, null, null)
         var fetchCalls = 0
@@ -215,6 +226,7 @@ class IosAcademicWidgetSessionContractTest {
 
     private fun widgets(
         account: () -> String? = { "2020123456" },
+        session: suspend () -> SecretValue? = { SecretValue.of("session") },
         fetch: suspend () -> KlasAuthenticatedResult,
     ): IosAcademicWidgets {
         defaults.setObject(account(), LegacyPreferenceKeys.KW_ID)
@@ -250,7 +262,7 @@ class IosAcademicWidgetSessionContractTest {
             store = IosAcademicWidgetDisplayStore(defaults = defaults, containerPath = tmp),
             calendarSync = sync,
             credential = { StoredCredential("2020123456", SecretValue.of("enc")) },
-            session = { SecretValue.of("session") },
+            session = session,
             reloader = {},
             flags = flags,
         )

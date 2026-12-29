@@ -16,19 +16,23 @@ struct AcademicCalendarRefreshIntent: AppIntent {
 }
 
 enum AcademicCalendarRefreshBridge {
+    private static let sharedRefresh: IosAcademicWidgetCalendarRefresh? = {
+        guard let dependencies = IosSharedDependencies.companion.createForWidgetExtension() else { return nil }
+        return IosAcademicWidgetCalendarRefresh.companion.create(
+            dependencies: dependencies,
+            tokenEncryptor: IosRsaLoginTokenEncryptor(),
+            reloader: AcademicCalendarIntentReloader()
+        )
+    }()
+
     static func refresh() async {
         if let group = AcademicWidgetStore.appGroup, UserDefaults(suiteName: group)?.bool(forKey: "academic_widget_demo") == true {
             WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKindID.calendar)
             return
         }
-        guard let dependencies = IosSharedDependencies.companion.createForWidgetExtension() else { return }
+        guard let refresher = sharedRefresh else { return }
         await withCheckedContinuation { continuation in
-            let reloader = AcademicCalendarIntentReloader()
-            IosAcademicWidgetCalendarRefresh.companion.create(
-                dependencies: dependencies,
-                tokenEncryptor: IosRsaLoginTokenEncryptor(),
-                reloader: reloader
-            ).refresh(userAgent: userAgent) {
+            refresher.refresh(userAgent: userAgent) {
                 continuation.resume()
             }
         }
@@ -37,7 +41,7 @@ enum AcademicCalendarRefreshBridge {
     private static var userAgent: String {
         let build = Bundle.main.object(forInfoDictionaryKey: kCFBundleVersionKey as String) as? String ?? "1"
         let digits = build.split { !$0.isNumber }.first.flatMap { Int($0) } ?? 1
-        return "Mozilla/5.0 iOSApp_v\(max(digits, 1))"
+        return "\(IosPlatformUserAgent.shared.current()) iOSApp_v\(max(digits, 1))"
     }
 }
 

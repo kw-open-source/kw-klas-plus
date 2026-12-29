@@ -17,7 +17,7 @@ class IosExternalNavigator(
             is ExternalDestination.Web -> destination.url
             is ExternalDestination.Email -> "mailto:${destination.address}"
             is ExternalDestination.Telephone -> "tel:${destination.number}"
-            is ExternalDestination.PlatformUri -> return PlatformActionResult.Unsupported
+            is ExternalDestination.Sms, is ExternalDestination.Geo, is ExternalDestination.PlatformUri -> return PlatformActionResult.Unsupported
         }
         val url = NSURL.URLWithString(raw) ?: return PlatformActionResult.Failed("invalid_external_destination")
         return if (opener.open(url)) {

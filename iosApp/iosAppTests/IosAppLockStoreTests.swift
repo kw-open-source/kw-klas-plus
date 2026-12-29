@@ -7,6 +7,35 @@ import UIKit
 
 final class IosAppLockStoreTests: XCTestCase {
     @MainActor
+    func testPartialPinIsUnavailableAndCannotEnterSetup() {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        env.keychain.writeNow(key: .appLockHash, value: SecretValue.companion.of(value: "fixture"))
+        XCTAssertEqual(env.store.passwordState(), .unavailable)
+        let controller = AppLockController(store: env.store)
+        var result: Bool?
+        controller.presentPasswordSetup { result = $0 }
+        XCTAssertEqual(result, false)
+        XCTAssertNil(controller.mode)
+        XCTAssertFalse(env.store.tryCreatePassword(password: "123456"))
+        XCTAssertFalse(env.store.trySetEnabled(enabled: true))
+    }
+
+    @MainActor
+    func testNewPinCannotReplacePinCreatedDuringSetup() {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        XCTAssertEqual(env.store.passwordState(), .absent)
+        XCTAssertTrue(env.store.tryCreatePassword(password: "123456"))
+        XCTAssertEqual(env.store.passwordState(), .present)
+        XCTAssertFalse(env.store.tryCreatePassword(password: "654321"))
+        XCTAssertTrue(env.store.verifyPassword(input: "123456"))
+        XCTAssertTrue(env.store.trySetEnabled(enabled: true))
+        XCTAssertTrue(env.store.trySetEnabled(enabled: false))
+        XCTAssertEqual(env.store.passwordState(), .absent)
+    }
+
+    @MainActor
     func testOnboardingCoverAllowsOnlyExplicitPasswordSetup() {
         for mode in [AppLockController.Mode.set, .change] {
             XCTAssertEqual(AppLockCoverPolicy.coverMode(isSessionAuthenticated: false, isQrBypassActive: false, mode: mode, allowsOnboardingSetup: true), mode)
@@ -278,6 +307,29 @@ final class AppLockControllerTests: XCTestCase {
         XCTAssertFalse(env.store.hasPassword())
     }
 
+    func testSettingsEnableVerifiesRetainedPinWithoutChangingIt() {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        XCTAssertTrue(env.store.tryCreatePassword(password: "112233"))
+        let runtime = IosAuthRuntime.companion.create(dependencies: env.dependencies)
+        let coordinator = HomeCoordinator(authRuntime: runtime, onLogout: {})
+        let lock = AppLockController(store: env.store, canUseBiometrics: { false })
+        let model = SettingsScreenModel(coordinator: coordinator, appLock: lock)
+        defer {
+            model.holder.dispose()
+            coordinator.dispose()
+        }
+
+        model.setAppLockEnabled(enabled: true)
+        XCTAssertEqual(lock.mode, .verify)
+        [0, 0, 0, 0, 0, 0].forEach(lock.appendDigit)
+        XCTAssertFalse(env.store.isEnabled())
+        [1, 1, 2, 2, 3, 3].forEach(lock.appendDigit)
+        XCTAssertTrue(env.store.isEnabled())
+        XCTAssertTrue(env.store.verifyPassword(input: "112233"))
+        XCTAssertNil(lock.mode)
+    }
+
     func testSettingsHostReadsStoreJson() {
         let env = LockTestEnvironment()
         defer { env.tearDown() }
@@ -331,6 +383,30 @@ final class AppLockControllerTests: XCTestCase {
         XCTAssertNil(controller.mode)
     }
 
+    func testReplacedSetupCannotFinishNewUnlock() async {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        let box = ControllerBox()
+        let prompt = expectation(description: "prompt replaced")
+        let controller = AppLockController(
+            store: env.store,
+            canUseBiometrics: { true },
+            authenticateBiometrics: { _, _ in
+                env.store.isUnlocked = false
+                box.controller?.presentUnlock { _ in XCTFail("이전 설정이 잠금을 해제함") }
+                prompt.fulfill()
+                return PlatformActionResultSuccess()
+            }
+        )
+        box.controller = controller
+        controller.presentPasswordSetup { _ in }
+        for _ in 0..<2 { [1, 2, 3, 4, 5, 6].forEach(controller.appendDigit) }
+        await fulfillment(of: [prompt], timeout: 2)
+        XCTAssertEqual(controller.mode, .unlock)
+        XCTAssertFalse(env.store.isBiometricEnabled())
+        XCTAssertFalse(env.store.isUnlocked)
+    }
+
     func testSetPinBiometricPromptDoesNotOpenUnlock() async {
         let env = LockTestEnvironment()
         defer { env.tearDown() }
@@ -379,6 +455,21 @@ final class AppLockControllerTests: XCTestCase {
 
         XCTAssertTrue(env.store.isUnlocked)
         XCTAssertNil(controller.mode)
+    }
+
+    @MainActor
+    func testSuspensionDoesNotCancelOverdueLock() {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        env.store.savePassword(password: "123456")
+        env.store.setEnabled(enabled: true)
+        env.store.isUnlocked = true
+        let controller = AppLockController(store: env.store, canUseBiometrics: { false },
+            isAppInBackground: { true }, backgroundLockDelayNanos: 1)
+        controller.handleScenePhase(.background)
+        controller.handleScenePhase(.active)
+        XCTAssertFalse(env.store.isUnlocked)
+        XCTAssertEqual(controller.mode, .unlock)
     }
 
     func testQuickForegroundReturnDoesNotLock() async {
@@ -464,9 +555,81 @@ final class AppLockControllerTests: XCTestCase {
         var succeeded: Bool?
         controller.presentUnlock { succeeded = $0 }
         XCTAssertEqual(controller.mode, .unlock)
+        controller.coverDidAppear()
         [1, 2, 3, 4, 5, 6].forEach(controller.appendDigit)
+        XCTAssertNil(succeeded)
+        controller.coverDidDismiss()
         XCTAssertEqual(succeeded, true)
         XCTAssertTrue(env.store.isUnlocked)
+        XCTAssertNil(controller.mode)
+    }
+
+    func testReconcileBackgroundLockAppliesEvenDuringLibraryQrExempt() async {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        env.store.savePassword(password: "123456")
+        env.store.setEnabled(enabled: true)
+        env.store.isUnlocked = true
+        let controller = AppLockController(
+            store: env.store,
+            canUseBiometrics: { false },
+            isAppInBackground: { true },
+            backgroundLockDelayNanos: 20_000_000
+        )
+        controller.handleScenePhase(.background)
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        controller.isLibraryQrExempt = true
+        controller.reconcileBackgroundLock()
+        XCTAssertFalse(env.store.isUnlocked)
+        XCTAssertNil(controller.mode)
+
+        controller.isLibraryQrExempt = false
+        controller.requestUnlockIfNeeded()
+        XCTAssertEqual(controller.mode, .unlock)
+    }
+
+    func testCoverDidDismissClearsVisibilityDuringQrBypassAndRunsDeferredAction() {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        env.store.savePassword(password: "123456")
+        env.store.setEnabled(enabled: true)
+        env.store.isUnlocked = false
+        let controller = AppLockController(store: env.store, canUseBiometrics: { false })
+        controller.requestUnlockIfNeeded()
+        XCTAssertEqual(controller.mode, .unlock)
+        controller.coverDidAppear()
+        XCTAssertTrue(controller.coverVisible)
+
+        var deferredRan = false
+        controller.runAfterCoverDismiss { deferredRan = true }
+        XCTAssertFalse(deferredRan)
+
+        controller.coverDidDismiss()
+        XCTAssertFalse(controller.coverVisible)
+        XCTAssertTrue(deferredRan)
+        XCTAssertEqual(controller.mode, .unlock)
+    }
+
+    func testLockAfterBackgroundCancelsSettingsWithoutForcingUnlock() async {
+        let env = LockTestEnvironment()
+        defer { env.tearDown() }
+        env.store.savePassword(password: "123456")
+        env.store.setEnabled(enabled: true)
+        env.store.isUnlocked = true
+        let controller = AppLockController(
+            store: env.store,
+            canUseBiometrics: { false },
+            isAppInBackground: { true },
+            backgroundLockDelayNanos: 0
+        )
+        var result: Bool?
+        controller.presentPasswordSetup { result = $0 }
+        XCTAssertEqual(controller.mode, .change)
+
+        controller.handleScenePhase(.background)
+        await waitUntil { result != nil }
+        XCTAssertEqual(result, false)
+        XCTAssertFalse(env.store.isUnlocked)
         XCTAssertNil(controller.mode)
     }
 

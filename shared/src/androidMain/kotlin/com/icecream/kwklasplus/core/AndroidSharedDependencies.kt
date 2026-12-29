@@ -46,12 +46,14 @@ class AndroidSharedDependencies(
 ) {
     private val applicationContext = context.applicationContext
     private val network = AndroidCoreNetworkDependencies()
+    private val defaultUserAgent by lazy { WebSettings.getDefaultUserAgent(applicationContext) }
+    val klasUserAgent by lazy { KlasUserAgent.fromPlatform(defaultUserAgent) }
 
     val klasApiCore by lazy {
         com.icecream.kwklasplus.core.network.KlasApiCore(
             network.klasApiClient,
             { secureStore.read(com.icecream.kwklasplus.core.platform.SecureKey.SESSION_TOKEN) },
-            { KlasUserAgent.fromPlatform("KLAS+ Android") },
+            { klasUserAgent },
             { preferences.getString("yearHakgi", null) },
         )
     }
@@ -72,7 +74,7 @@ class AndroidSharedDependencies(
         com.icecream.kwklasplus.core.notification.AcademicReminderSource(
             network.reminderTransport,
             { secureStore.read(com.icecream.kwklasplus.core.platform.SecureKey.SESSION_TOKEN) },
-            { KlasUserAgent.fromPlatform("KLAS+ Android reminders") },
+            { klasUserAgent },
         )
     }
     val deadlineRepository: DeadlineRepository get() = network.deadlineRepository
@@ -120,7 +122,7 @@ class AndroidSharedDependencies(
     val prepareCredentialUseCase by lazy {
         PrepareCredentialUseCase(authRepository, credentialStore)
     }
-    fun httpAuthDriver(): WebAuthDriver = AndroidHttpAuthDriver()
+    fun httpAuthDriver(): WebAuthDriver = AndroidHttpAuthDriver(defaultUserAgent)
     val sessionCoordinator by lazy {
         val primary = SecureSessionStore(
             secureStore,
@@ -136,9 +138,7 @@ class AndroidSharedDependencies(
         SessionLeaseManager(
             sessionCoordinator = sessionCoordinator,
             gateway = network.sessionLeaseGateway,
-            userAgent = KlasUserAgent.fromPlatform(
-                WebSettings.getDefaultUserAgent(applicationContext),
-            ),
+            userAgent = klasUserAgent,
         )
     }
 

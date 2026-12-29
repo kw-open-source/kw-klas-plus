@@ -94,8 +94,14 @@ class SettingsActivity : AppCompatActivity() {
         appDependencies.reminders.foreground()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("is_disabling_process", isDisablingProcess)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isDisablingProcess = savedInstanceState?.getBoolean("is_disabling_process", false) == true
         sharedPreferences = appPreferences
         currentAppTheme = sharedPreferences.getString(AppPrefs.APP_THEME, "system").toString()
         savedYearHakgi = sharedPreferences.getString(AppPrefs.YEAR_HAKGI, "").toString()
@@ -124,8 +130,8 @@ class SettingsActivity : AppCompatActivity() {
 
         val bridgeDelegate = SettingsBridgeDelegate(this)
         webView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             disableScrollBars = false
         )
@@ -151,10 +157,14 @@ class SettingsActivity : AppCompatActivity() {
                 result: JsResult?
             ): Boolean {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        result?.cancel()
+                        return@runOnUiThread
+                    }
                     val builder = MaterialAlertDialogBuilder(this@SettingsActivity)
                     builder.setTitle("안내")
                         .setMessage(message)
-                        .setPositiveButton("확인") { dialog, id ->
+                        .setPositiveButton("확인") { _, _ ->
                             result?.confirm()
                         }
                         .setCancelable(false)
@@ -170,13 +180,17 @@ class SettingsActivity : AppCompatActivity() {
                 result: JsResult?
             ): Boolean {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        result?.cancel()
+                        return@runOnUiThread
+                    }
                     val builder = MaterialAlertDialogBuilder(this@SettingsActivity)
                     builder.setTitle("안내")
                         .setMessage(message)
-                        .setPositiveButton("확인") { dialog, id ->
+                        .setPositiveButton("확인") { _, _ ->
                             result?.confirm()
                         }
-                        .setNegativeButton("취소") { dialog, id ->
+                        .setNegativeButton("취소") { _, _ ->
                             result?.cancel()
                         }
                         .setCancelable(false)
@@ -304,6 +318,13 @@ class SettingsBridgeDelegate(private val activity: SettingsActivity) {
 
     fun openLibraryQRSettingsModal() {
         activity.runOnUiThread {
+            if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                Toast.makeText(activity, "데모 모드에서는 도서관 출입증 설정을 변경할 수 없어요.", Toast.LENGTH_SHORT).show()
+                return@runOnUiThread
+            }
+            if (activity.isFinishing || activity.isDestroyed || activity.supportFragmentManager.isStateSaved) {
+                return@runOnUiThread
+            }
             val settingsModal = LibraryQRSettingsBottomSheetDialog()
             settingsModal.show(activity.supportFragmentManager, "LibraryQRSettingsModal")
         }

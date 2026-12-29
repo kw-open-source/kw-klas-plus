@@ -14,6 +14,26 @@ class SessionCoordinatorTest {
     private val token = SecretValue.of("session-token")
 
     @Test
+    fun homeExpiryRechecksOnConfirmationAndRecoversReplacementCookies() = runSuspend {
+        val store = FakeSessionStore(Session(token, 500L))
+        val cookies = FakeCookieStore(token)
+        val coordinator = SessionCoordinator(store, cookies, Clock { 1000L })
+        assertIs<SessionResult.Expired>(coordinator.resolveHomeExpiry(token, false))
+        assertEquals(token, store.session?.token)
+        val replacement = SecretValue.of("replacement")
+        store.save(Session(replacement, 900L))
+        for (confirmed in listOf(true, false)) {
+            assertIs<SessionResult.Active>(coordinator.resolveHomeExpiry(token, confirmed))
+            assertIs<SessionResult.Active>(coordinator.resolveHomeExpiry(null, confirmed))
+            assertEquals(replacement, store.session?.token)
+            assertEquals(replacement, cookies.token)
+        }
+        assertIs<SessionResult.Expired>(coordinator.resolveHomeExpiry(replacement, true))
+        assertNull(store.session)
+        assertNull(cookies.token)
+    }
+
+    @Test
     fun leaseCompletionCannotRecreateClearedOrReplacedSession(): Unit = runSuspend {
         val store = FakeSessionStore(Session(token, 500L))
         val cookies = FakeCookieStore(token)
@@ -23,6 +43,8 @@ class SessionCoordinatorTest {
         assertNull(store.session)
         val replacement = SecretValue.of("replacement")
         coordinator.observe(replacement)
+        assertIs<SessionResult.Active>(coordinator.expireIfStored(token))
+        assertEquals(replacement, cookies.token)
         assertIs<SessionResult.Expired>(coordinator.observeIfStored(token))
         assertEquals(replacement, store.session?.token)
         assertIs<SessionResult.Active>(coordinator.observeIfStored(replacement))
@@ -113,9 +135,54 @@ class SessionCoordinatorTest {
     }
 
     @Test
+    fun cancelledObservationRestoresPreviousSessionAndPropagatesCancellation() = kotlinx.coroutines.runBlocking {
+        val previous = Session(token, 500L)
+        val store = FakeSessionStore(previous)
+        val cookies = object : WebCookieStore {
+            override suspend fun setSessionCookie(token: SecretValue) {
+                if (token != previous.token) throw kotlinx.coroutines.CancellationException()
+            }
+            override suspend fun clearSessionCookie() = Unit
+        }
+        val coordinator = SessionCoordinator(store, cookies, Clock { 1000L })
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+            coordinator.observe(SecretValue.of("replacement"))
+        }
+        assertEquals(previous, store.session)
+    }
+
+    @Test
     fun secretNeverAppearsInStringRepresentation() {
         assertEquals("[REDACTED]", token.toString())
         assertEquals("[REDACTED]", Session(token, 1L).token.toString())
+    }
+
+    @Test
+    fun cookieIsClearedEvenIfPersistenceFails() = runSuspend {
+        val cookies = FakeCookieStore(SecretValue.of("token"))
+        val broken = object : SessionStore by FakeSessionStore() {
+            override suspend fun clear(): Unit = error("storage")
+        }
+        val result = SessionCoordinator(broken, cookies, Clock { 0L }).expire()
+        kotlin.test.assertTrue(result is SessionResult.Failed)
+        kotlin.test.assertNull(cookies.token)
+    }
+
+    @Test
+    fun expireStillClearsStoreAndCookieWhenGenerationAdvanceFails() = runSuspend {
+        val store = FakeSessionStore(Session(token, 500L))
+        val cookies = FakeCookieStore(token)
+        val guard = object : SessionMutationGuard {
+            override suspend fun acquire() = Unit
+            override fun release() = Unit
+            override fun generation(): Long = 1L
+            override fun backgroundAuthenticationAllowed(): Boolean = true
+            override fun advanceGeneration(backgroundAuthenticationAllowed: Boolean): Unit = error("guard write failed")
+        }
+        val result = SessionCoordinator(store, cookies, Clock { 1_000L }, mutationGuard = guard).expire()
+        assertIs<SessionResult.Failed>(result)
+        assertNull(store.session)
+        assertNull(cookies.token)
     }
 
     private class FakeSessionStore(var session: Session? = null) : SessionStore {

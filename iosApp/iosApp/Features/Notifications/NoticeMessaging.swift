@@ -23,7 +23,7 @@ final class NoticeMessaging: NSObject, ObservableObject, NoticePlatform, Messagi
     }
     @Published var registrationError: String?
     lazy var controller: NoticeController = {
-        let dependencies = IosSharedDependencies.companion.create(defaults: .standard, secureStore: nil, cookieStore: nil)
+        let dependencies = IosSharedDependencies.companion.createDefault()
         let value = NoticeController(platform: self, klas: dependencies.klasApiCore)
         value.changed = { [weak self] in self?.objectWillChange.send() }
         return value
@@ -325,13 +325,22 @@ private struct PublicNoticeReader: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.stopLoading()
+        uiView.navigationDelegate = nil
+        coordinator.view = nil
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate {
         weak var view: WKWebView?
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
-            if action.targetFrame?.isMainFrame == false { return decisionHandler(.allow) }
+            if action.targetFrame?.isMainFrame == false {
+                let allowed = url.absoluteString == "about:blank" || NoticeLink.shared.inApp(url: url.absoluteString, external: false)
+                return decisionHandler(allowed ? .allow : .cancel)
+            }
             if NoticeLink.shared.inApp(url: url.absoluteString, external: false) {
                 if action.shouldPerformDownload {
                     decisionHandler(.cancel)

@@ -38,8 +38,10 @@ class IosSessionMutationGuard(
         val fd = open("$directory/academic_session.lock", O_CREAT or O_RDWR, 384)
         check(fd >= 0) { "Shared session lock unavailable" }
         try {
+            val start = kotlin.time.TimeSource.Monotonic.markNow()
             while (flock(fd, LOCK_EX or LOCK_NB) != 0) {
-                check(errno == EWOULDBLOCK) { "Shared session lock failed" }
+                val errorCode = errno
+                check(start.elapsedNow().inWholeSeconds < 10 && (errorCode == EWOULDBLOCK || errorCode == platform.posix.EINTR)) { "Shared session lock failed" }
                 delay(10)
             }
             root = directory

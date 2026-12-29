@@ -6,6 +6,28 @@ import XCTest
 @testable import kw_klas_plus
 
 final class IosFilePortsTests: XCTestCase {
+    @MainActor
+    func testOpenPageRoutesExternalOnceAndBlocksAutomaticRedirects() {
+        let opener = RecordingUrlOpener()
+        let navigator = IosExternalNavigator(opener: opener)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let coordinator = HomeCoordinator(authRuntime: IosAuthRuntime.companion.create(defaults: defaults),
+                                          onLogout: {}, navigator: navigator)
+        let holder = WebViewHolder(navigator: navigator)
+        defer {
+            holder.dispose()
+            coordinator.dispose()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let url = "https://www.kmooc.kr/"
+        coordinator.openWeb(url: url)
+        XCTAssertEqual(coordinator.path.count, 0)
+        XCTAssertEqual(opener.opened, [url])
+        XCTAssertFalse(holder.handleDecidePolicy(urlString: url, isMainFrame: true, isUserInitiated: false))
+        XCTAssertEqual(opener.opened, [url])
+    }
+
     func testExternalNavigationAllowsMailtoTelHttpsAndRejectsMaliciousSchemes() {
         let opener = RecordingUrlOpener()
         let holder = WebViewHolder(navigator: IosExternalNavigator(opener: opener))
@@ -358,6 +380,60 @@ final class IosFilePortsTests: XCTestCase {
         XCTAssertTrue(rejected is PlatformActionResultFailed)
     }
 
+    func testStoredFilesRequireDirectoryBoundary() {
+        let root = IosDownloadFileStore.root
+        XCTAssertFalse(IosDownloadFileStore.isStoredFile(URL(fileURLWithPath: root.path + "-other/document.pdf")))
+        XCTAssertFalse(IosDownloadFileStore.isStoredFile(root.appendingPathComponent("../document.pdf")))
+        XCTAssertTrue(IosDownloadFileStore.isStoredFile(root.appendingPathComponent("one/document.pdf")))
+    }
+
+    func testSubframePDFDoesNotReplaceDocument() {
+        let holder = WebViewHolder()
+        defer { holder.dispose() }
+        let response = URLResponse(url: URL(string: "https://klas.kw.ac.kr/a.pdf")!,
+                                   mimeType: "application/pdf", expectedContentLength: 20, textEncodingName: nil)
+        XCTAssertEqual(holder.handleNavigationResponse(response, isMainFrame: false, canShowMIMEType: true), .allow)
+        XCTAssertNil(holder.shareableFileURL)
+    }
+
+    @MainActor
+    func testDetachedRelayCompletesAlertAndConfirm() {
+        let holder = WebViewHolder()
+        defer { holder.dispose() }
+        let relay = UIRelay(owner: holder)
+        relay.owner = nil
+        var alerts = 0
+        var answers = [Bool]()
+        relay.alert("") { alerts += 1 }
+        relay.confirm("") { answers.append($0) }
+        var panels = 0
+        relay.openPanel(false) { urls in
+            panels += 1
+            XCTAssertNil(urls)
+        }
+        XCTAssertEqual(panels, 1)
+        XCTAssertEqual(alerts, 1)
+        XCTAssertEqual(answers, [false])
+    }
+
+    @MainActor
+    func testDemoDownloadsUseTheIsolatedWebsiteStore() {
+        DemoSession.shared.restore()
+        defer { DemoSession.shared.end() }
+        let holder = WebViewHolder()
+        defer { holder.dispose() }
+        XCTAssertFalse(holder.webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertTrue(holder.downloadCookieStore === holder.webView.configuration.websiteDataStore.httpCookieStore)
+    }
+
+    func testExpiredCookieIsNotSent() throws {
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "SESSION", .value: "expired", .domain: "klas.kw.ac.kr",
+            .path: "/", .expires: Date(timeIntervalSinceNow: -60)
+        ]))
+        XCTAssertNil(WKWebsiteCookieProvider.header(from: [cookie], for: URL(string: "https://klas.kw.ac.kr/")!))
+    }
+
     func testKlasMatchesCookieDomainPathAndSecure() {
         let downloadURL = URL(string: "https://klas.kw.ac.kr/std/file")!
         let httpURL = URL(string: "http://klas.kw.ac.kr/std/file")!
@@ -367,6 +443,7 @@ final class IosFilePortsTests: XCTestCase {
         let session = makeTestCookie(name: "SESSION", value: "klas-session", domain: ".kw.ac.kr", path: "/", secure: true)
         let otherSite = makeTestCookie(name: "OTHER", value: "nope", domain: "example.com", path: "/")
         let adminOnly = makeTestCookie(name: "ADMIN", value: "nope", domain: "klas.kw.ac.kr", path: "/admin")
+        XCTAssertFalse(adminOnly.klas_matches(URL(string: "https://klas.kw.ac.kr/administrator")!))
 
         let cases: [(HTTPCookie, URL, Bool)] = [
             (session, downloadURL, true),
@@ -546,6 +623,33 @@ final class IosFilePortsTests: XCTestCase {
         XCTAssertNil(holder.shareableFileURL)
         holder.shareCurrentFile()
         holder.dispose()
+    }
+
+    func testHostOnlyCookieDoesNotMatchSubdomainWhileDomainCookieDoes() {
+        let url = URL(string: "https://klas.kw.ac.kr/std/file")!
+        let cookies = [
+            makeTestCookie(name: "HOST_ONLY", value: "nope", domain: "kw.ac.kr", path: "/", secure: true),
+            makeTestCookie(name: "DOMAIN", value: "ok", domain: ".kw.ac.kr", path: "/", secure: true),
+            makeTestCookie(name: "EXACT", value: "exact", domain: "klas.kw.ac.kr", path: "/", secure: true),
+        ]
+        let header = WKWebsiteCookieProvider.header(from: cookies, for: url)
+        XCTAssertEqual(header, "DOMAIN=ok; EXACT=exact")
+    }
+
+    func testDisposedHolderCancelsOpenPanelWithoutPresentingPicker() {
+        let presenter = RecordingFilePickerPresenter()
+        let holder = WebViewHolder(
+            navigator: IosExternalNavigator(opener: RecordingUrlOpener()),
+            filePicker: IosFilePicker(presenter: presenter)
+        )
+        holder.dispose()
+        let done = expectation(description: "open panel cancelled after dispose")
+        holder.handleOpenPanel(allowMultiple: false) { urls in
+            XCTAssertNil(urls)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 1)
+        XCTAssertNil(presenter.allowMultiple)
     }
 
     private var pdfZoomWindow: UIWindow?

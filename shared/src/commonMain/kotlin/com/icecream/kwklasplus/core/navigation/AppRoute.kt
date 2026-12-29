@@ -109,7 +109,8 @@ class AppRouteFactory(
         required(subjectId, yearSemester) { AppRoute.Video(subjectId, yearSemester, session) }
 
     fun task(path: String, subjectId: String, yearSemester: String, session: SecretValue) =
-        required(path, subjectId, yearSemester) {
+        if (com.icecream.kwklasplus.core.web.ProductWebUrls.task(path) == null) AppRouteResolution.Rejected
+        else required(path, subjectId, yearSemester) {
             AppRoute.Task(path, subjectId, yearSemester, session)
         }
 

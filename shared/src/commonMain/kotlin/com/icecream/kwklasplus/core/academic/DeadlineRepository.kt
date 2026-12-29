@@ -13,6 +13,7 @@ import com.icecream.kwklasplus.core.search.SearchProjection
 import com.icecream.kwklasplus.core.diagnostics.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -86,9 +87,16 @@ class DeadlineRepository(
         val startedAt = clock.nowEpochMillis()
         if (yearSemester.isBlank()) return@coroutineScope DeadlinesResult.MalformedResponse
         val elapsed = TimeSource.Monotonic.markNow()
+        val publishMutex = kotlinx.coroutines.sync.Mutex()
         val permits = Semaphore(4)
         val results = subjects.map { subject ->
-            async { permits.withPermit { fetchSubject(session, userAgent, yearSemester, subject, onSearchBatch) } }
+            async {
+                permits.withPermit {
+                    fetchSubject(session, userAgent, yearSemester, subject) { batch ->
+                        publishMutex.withLock { onSearchBatch(batch) }
+                    }
+                }
+            }
         }.awaitAll()
         val successes = results.filterIsInstance<SubjectDeadlineResult.Success>()
         val failure = results.firstOrNull { it == SubjectDeadlineResult.SessionExpired }
@@ -117,7 +125,7 @@ class DeadlineRepository(
         userAgent: KlasUserAgent,
         yearSemester: String,
         subject: AcademicSubject,
-        onSearchBatch: (SearchBatch) -> Unit,
+        onSearchBatch: suspend (SearchBatch) -> Unit,
     ): SubjectDeadlineResult {
         val requestBody = buildJsonObject {
             put("selectChangeYn", "Y")
@@ -179,7 +187,7 @@ class DeadlineRepository(
         return ParsedItems(items, problems.isNotEmpty())
     }
 
-    private fun publishSearch(subject: AcademicSubject, kind: String, result: ArrayResult, publish: (SearchBatch) -> Unit) {
+    private suspend fun publishSearch(subject: AcademicSubject, kind: String, result: ArrayResult, publish: suspend (SearchBatch) -> Unit) {
         try {
             val now = clock.nowEpochMillis()
             publish(if (result is ArrayResult.Success) SearchProjection.parse(subject.id, subject.name, kind, result.body, now)

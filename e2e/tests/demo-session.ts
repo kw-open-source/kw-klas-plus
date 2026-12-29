@@ -21,6 +21,18 @@ export async function openLoginForm({ app, screen, platform }: AppFixtures) {
     await expect(control).toBeVisible({ timeout });
   }
 
+  async function enterDemoStudentId(checkIncompleteId = false) {
+    // 열 번째 숫자에서 학번 입력창이 사라지므로 입력과 화면 전환을 나눠 확인한다.
+    await studentId.fill(demoId.slice(0, -1));
+    if (checkIncompleteId) {
+      const next = platform === 'ios' ? screen.getByRole('button', '다음') : submit;
+      await expect(next).toBeDisabled();
+      await expect(password).toBeHidden();
+    }
+    await studentId.press(demoId.slice(-1));
+    await expect(password).toBeVisible({ timeout: 15_000 });
+  }
+
   await app.clearState();
   await waitForControl(onboarding);
   try {
@@ -33,22 +45,14 @@ export async function openLoginForm({ app, screen, platform }: AppFixtures) {
     await onboarding.tap();
   }
   await expect(studentId).toBeVisible({ timeout: 30_000 });
-  return { onboarding, studentId, password, submit, menu, waitForControl };
+  return { onboarding, studentId, password, submit, menu, waitForControl, enterDemoStudentId };
 }
 
 export async function signInDemo(fixtures: AppFixtures, { checkInvalidPassword = false } = {}) {
   const { screen, platform } = fixtures;
   const controls = await openLoginForm(fixtures);
-  const { studentId, password, submit, menu, waitForControl } = controls;
-  // 열 번째 숫자에서 학번 입력창이 사라지므로 입력과 화면 전환을 나눠 확인한다.
-  await studentId.fill(demoId.slice(0, -1));
-  if (checkInvalidPassword) {
-    const next = platform === 'ios' ? screen.getByRole('button', '다음') : submit;
-    await expect(next).toBeDisabled();
-    await expect(password).toBeHidden();
-  }
-  await studentId.press(demoId.slice(-1));
-  await expect(password).toBeVisible({ timeout: 15_000 });
+  const { password, submit, menu, waitForControl } = controls;
+  await controls.enterDemoStudentId(checkInvalidPassword);
 
   // Compose의 가려진 값을 드라이버에서 확인할 수 없어 데모 비밀번호만 표시한다.
   if (platform === 'android') await screen.getByLabel('비밀번호 표시').tap();

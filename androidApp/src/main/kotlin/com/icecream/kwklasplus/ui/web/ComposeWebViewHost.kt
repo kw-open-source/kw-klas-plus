@@ -109,13 +109,12 @@ private fun ComposeWebContentHost(
         }).union(WindowInsets.displayCutout),
         topBar = {
             if (title != null) {
+                val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                 TopAppBar(
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    title = {
-                        Text(
-                            title,
-                            fontWeight = FontWeight.Bold
-                        ) }
+                    windowInsets = insets,
+                    title = { Text(title, fontWeight = FontWeight.Bold) },
                 )
             }
         },

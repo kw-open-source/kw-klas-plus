@@ -51,6 +51,7 @@ final class LibraryQrController: ObservableObject {
     private var isRetry = false
     private var settingsSource: LibraryQrSettingsSource = .qr
     private var pendingWidgetSettings = false
+    private var unlockAfterDismiss = false
     var onWebIdCardRefreshNeeded: (() -> Void)?
     var isTimerRunning: Bool { refreshTask != nil }
 
@@ -150,10 +151,18 @@ final class LibraryQrController: ObservableObject {
         presentSettings()
     }
 
+    private var settingsGeneration = 0
+
     func handleScenePhase(_ phase: ScenePhase) {
         if phase == .background {
             pendingWidgetSettings = false
-            dismissQr(restoreLock: true)
+            unlockAfterDismiss = false
+            let wasActive = isQrBypassActive || presentedSheet != nil
+            settingsGeneration += 1
+            settingsState = LibraryQrSettingsUiState(studentNumber: "", password: "", phone: "")
+            if case .settings = presentedSheet { presentedSheet = nil }
+            guard wasActive else { return }
+            dismissQr(restoreLock: isSessionAuthenticated() && !NoticePresentation.shared.isReading)
         }
     }
 
@@ -169,18 +178,19 @@ final class LibraryQrController: ObservableObject {
 
     func saveSettings() {
         guard settingsState.canSave else { return }
+        let generation = settingsGeneration
         let source = settingsSource
         service.saveCredentials(
             studentNumber: settingsState.studentNumber,
             phoneNumber: settingsState.phone,
             password: settingsState.password
         ) { [weak self] saved in
+            guard let self, generation == self.settingsGeneration, case .settings = self.presentedSheet else { return }
             guard saved.boolValue else {
                 ToastBanner.show("출입증 정보를 안전하게 저장하지 못했어요. 다시 시도해 주세요.")
                 return
             }
             ToastBanner.show("저장되었습니다.")
-            guard let self else { return }
             self.settingsState.password = ""
             self.settingsSource = .qr
             switch source {
@@ -191,6 +201,7 @@ final class LibraryQrController: ObservableObject {
                 self.presentedSheet = nil
             case .qr:
                 Task { @MainActor in
+                    guard generation == self.settingsGeneration else { return }
                     self.presentQr()
                 }
             }
@@ -199,6 +210,19 @@ final class LibraryQrController: ObservableObject {
 
     func onSheetDismissed() {
         guard presentedSheet == nil else { return }
+        if unlockAfterDismiss {
+            unlockAfterDismiss = false
+            isQrBypassActive = false
+            appLock.isLibraryQrExempt = false
+            guard isSessionAuthenticated() else { return }
+            appLock.presentUnlock { [weak self] success in
+                guard success, let self, self.isSessionAuthenticated() else { return }
+                self.qrState.isWidgetEntry = false
+                self.settingsSource = .qr
+                self.presentSettings()
+            }
+            return
+        }
         settingsState.password = ""
         settingsSource = .qr
         dismissQr(restoreLock: true)
@@ -224,20 +248,30 @@ final class LibraryQrController: ObservableObject {
     }
 
     private func presentQr() {
+        unlockAfterDismiss = false
         let isWidgetEntry = qrState.isWidgetEntry
         isQrBypassActive = isWidgetEntry
         appLock.isLibraryQrExempt = isWidgetEntry
-        presentedSheet = .qr(isWidgetEntry: isWidgetEntry)
-        captureBrightness()
-        UIScreen.main.brightness = 1.0
-        widgetInstalled { [weak self] installed in
-            guard let self else { return }
-            self.qrState.canAddWidget = !self.qrState.isWidgetEntry && !installed
+        let showSheet = { [weak self] in
+            guard let self, !isWidgetEntry || self.isQrBypassActive else { return }
+            self.presentedSheet = .qr(isWidgetEntry: isWidgetEntry)
+            self.captureBrightness()
+            UIScreen.main.brightness = 1.0
+            self.widgetInstalled { [weak self] installed in
+                guard let self else { return }
+                self.qrState.canAddWidget = !self.qrState.isWidgetEntry && !installed
+            }
+            self.loadQr(resetRetry: true)
         }
-        loadQr(resetRetry: true)
+        if isWidgetEntry && appLock.coverVisible {
+            appLock.runAfterCoverDismiss(showSheet)
+        } else {
+            showSheet()
+        }
     }
 
     private func presentSettings() {
+        settingsGeneration += 1
         settingsState = LibraryQrSettingsUiState(
             studentNumber: service.settingsStudentNumber(),
             password: service.settingsPassword(),
@@ -252,8 +286,10 @@ final class LibraryQrController: ObservableObject {
         fetchGeneration += 1
         restoreBrightness()
         qrState = LibraryQrUiState(isWidgetEntry: qrState.isWidgetEntry)
-        isQrBypassActive = false
-        appLock.isLibraryQrExempt = false
+        if !unlockAfterDismiss {
+            isQrBypassActive = false
+            appLock.isLibraryQrExempt = false
+        }
         if restoreLock {
             appLock.requestUnlockIfNeeded()
         }
@@ -325,14 +361,13 @@ final class LibraryQrController: ObservableObject {
     }
 
     func presentSettingsFromQr() {
-        if qrState.isWidgetEntry {
+        guard isSessionAuthenticated() else {
             dismissQr(restoreLock: false)
-            appLock.presentUnlock { [weak self] success in
-                guard success, let self else { return }
-                self.qrState.isWidgetEntry = false
-                self.settingsSource = .qr
-                self.presentSettings()
-            }
+            return
+        }
+        if qrState.isWidgetEntry {
+            unlockAfterDismiss = true
+            dismissQr(restoreLock: false)
         } else {
             restoreBrightness()
             qrState.isWidgetEntry = false

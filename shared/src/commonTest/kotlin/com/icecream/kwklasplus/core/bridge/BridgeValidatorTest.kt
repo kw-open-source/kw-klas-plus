@@ -27,6 +27,13 @@ class BridgeValidatorTest {
     @Test
     fun klasContentPolicyAcceptsOnlyHttpsKwHostFamily() {
         val policy = KlasContentOriginPolicy()
+        for (host in listOf("other.test\\.kw.ac.kr", "other%2f.kw.ac.kr", ".kw.ac.kr", "a..kw.ac.kr")) {
+            assertFalse(policy.isTrustedUrl("https://$host/path"))
+        }
+        for (origin in listOf("https://KW.AC.KR", "https://kw.ac.kr/")) {
+            assertEquals(BridgeRejection.UNTRUSTED_ORIGIN,
+                validator.validateContext(BridgeContext(BridgeSurface.VIDEO, origin, true, 0)))
+        }
 
         assertTrue(policy.isTrustedUrl("https://vod.kw.ac.kr/player/content"))
         assertTrue(policy.isTrustedUrl("https://klas.kw.ac.kr/player"))

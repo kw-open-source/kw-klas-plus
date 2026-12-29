@@ -5,7 +5,7 @@ const bundleId = 'com.icecream.kwklasplus';
 
 export default {
   targets: [
-    { name: 'android', engine: mobile({ platform: 'android', device: process.env.E2E_ANDROID_DEVICE }), app: { bundleId } },
+    { name: 'android', engine: mobile({ platform: 'android', device: process.env.E2E_ANDROID_DEVICE?.trim() || undefined }), app: { bundleId } },
   ],
   workers: 1,
   retries: 0,

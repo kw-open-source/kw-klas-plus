@@ -26,13 +26,17 @@ class IosAppLockCredentialCodec : AppLockCredentialCodec {
     override fun hash(password: String, salt: String): String {
         val input = (password + salt).encodeToByteArray()
         val digest = UByteArray(CC_SHA256_DIGEST_LENGTH)
-        input.usePinned { inputPinned ->
-            digest.usePinned { digestPinned ->
-                CC_SHA256(
-                    inputPinned.addressOf(0),
-                    input.size.convert(),
-                    digestPinned.addressOf(0),
-                )
+        digest.usePinned { digestPinned ->
+            if (input.isEmpty()) {
+                CC_SHA256(null, 0u, digestPinned.addressOf(0))
+            } else {
+                input.usePinned { inputPinned ->
+                    CC_SHA256(
+                        inputPinned.addressOf(0),
+                        input.size.convert(),
+                        digestPinned.addressOf(0),
+                    )
+                }
             }
         }
         return Base64.encode(digest.asByteArray())

@@ -227,6 +227,7 @@ final class QrAttendanceTests: XCTestCase {
     func testMapBarcodeAndAvailability() {
         XCTAssertTrue(IosQrScanner.mapBarcode(value: nil, isQr: true) is QrScanResultCancelled)
         XCTAssertTrue(IosQrScanner.mapBarcode(value: "", isQr: true) is QrScanResultCancelled)
+        XCTAssertTrue(IosQrScanner.mapBarcode(value: "   \n\t ", isQr: true) is QrScanResultCancelled)
         XCTAssertTrue(IosQrScanner.mapBarcode(value: "abc", isQr: false) is QrScanResultFailed)
         XCTAssertEqual((IosQrScanner.mapBarcode(value: "abc", isQr: true) as? QrScanResultSuccess)?.value, "abc")
 

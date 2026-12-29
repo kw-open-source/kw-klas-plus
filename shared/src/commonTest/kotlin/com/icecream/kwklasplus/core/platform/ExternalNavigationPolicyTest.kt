@@ -47,6 +47,19 @@ class ExternalNavigationPolicyTest {
     }
 
     @Test
+    fun androidLinksRequireOptInAndValidatedPayloads() {
+        val android = ExternalNavigationPolicy(allowAndroidLinks = true)
+        for (url in listOf("sms:+82-10-1234", "geo:-37.5,127", "geo:0,0?q=%EA%B4%91%EC%9A%B4%EB%8C%80")) {
+            assertIs<ExternalNavigationResolution.Rejected>(ExternalNavigationPolicy().resolve(url))
+            assertIs<ExternalNavigationResolution.Allowed>(android.resolve(url))
+        }
+        for (url in listOf("sms:", "sms:123?body=x", "sms:1%0a", "geo:91,0", "geo:0,-181", "geo:0,0?q=",
+            "geo:0,0?q=x%0a", "geo:0,0?q=y&z=3", "geo:NaN,0", "geo:0,0?x=a")) {
+            assertIs<ExternalNavigationResolution.Rejected>(android.resolve(url))
+        }
+    }
+
+    @Test
     fun rejectsOversizedValue() {
         assertIs<ExternalNavigationResolution.Rejected>(
             ExternalNavigationPolicy(maximumLength = 16).resolve("https://example.com"),

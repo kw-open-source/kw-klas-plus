@@ -28,21 +28,32 @@ class LockActivity : AppCompatActivity() {
     }
 
     private lateinit var mode: Mode
+    private lateinit var initialMode: Mode
     private val inputBuffer = StringBuilder()
-    private var oldPasswordForChange: String? = null
+    private var oldPasswordVerified = false
     private var firstNewPasswordForSet: String? = null
     private var checkingPassword = false
     private var title by mutableStateOf("")
     private var description by mutableStateOf("")
-    private var enteredDigits by mutableIntStateOf(0)
+    internal var enteredDigits by mutableIntStateOf(0)
+        private set
     private var biometricVisible by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mode = intent.getStringExtra(MODE_EXTRA)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        mode = (savedInstanceState?.getString(MODE_EXTRA) ?: intent.getStringExtra(MODE_EXTRA))
             ?.let { value -> Mode.entries.firstOrNull { it.name == value } }
             ?: Mode.UNLOCK
+        initialMode = savedInstanceState?.getString(INITIAL_MODE_STATE)
+            ?.let { value -> Mode.entries.firstOrNull { it.name == value } }
+            ?: mode
 
+        if (savedInstanceState?.getBoolean(PASSWORD_SAVED_STATE) == true) {
+            setResult(Activity.RESULT_OK)
+            finish()
+            return
+        }
         updateModeUi()
         setContent {
             KlasPlusTheme {
@@ -73,6 +84,65 @@ class LockActivity : AppCompatActivity() {
 
         if (mode == Mode.UNLOCK && biometricVisible) {
             showBiometricPrompt()
+        }
+    }
+
+    private var passwordCheck: kotlinx.coroutines.Job? = null
+
+    private var passwordSaved = false
+
+    private fun resetPinInput() {
+        passwordCheck?.cancel()
+        oldPasswordVerified = false
+        firstNewPasswordForSet = null
+        clearInput()
+        updateModeUi()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(MODE_EXTRA, mode.name)
+        outState.putBoolean(PASSWORD_SAVED_STATE, passwordSaved)
+        outState.putString(INITIAL_MODE_STATE, initialMode.name)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        val requested = intent.getStringExtra(MODE_EXTRA)
+            ?.let { value -> Mode.entries.firstOrNull { it.name == value } }
+        val locked = !AppLockManager.isUnlocked && AppLockManager.isAppLockEnabled(this)
+        if (initialMode != Mode.UNLOCK && (requested == Mode.UNLOCK || locked)) {
+            resetPinInput()
+            setResult(if (passwordSaved) Activity.RESULT_OK else Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
+        if (mode == Mode.UNLOCK && locked) {
+            resetPinInput()
+            if (biometricVisible) showBiometricPrompt()
+            return
+        }
+        if (requested != null) {
+            setIntent(intent)
+            mode = requested
+            if (requested == Mode.UNLOCK) passwordSaved = false
+        }
+        resetPinInput()
+        if (mode == Mode.UNLOCK && biometricVisible) {
+            showBiometricPrompt()
+        }
+    }
+
+    override fun onStop() {
+        resetPinInput()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (mode != Mode.UNLOCK && !AppLockManager.isUnlocked && AppLockManager.isAppLockEnabled(this)) {
+            setResult(if (passwordSaved) Activity.RESULT_OK else Activity.RESULT_CANCELED)
+            finish()
         }
     }
 
@@ -137,7 +207,7 @@ class LockActivity : AppCompatActivity() {
             Mode.CHANGE -> {
                 title = "비밀번호 변경"
                 description = when {
-                    oldPasswordForChange == null -> "현재 비밀번호를 입력해주세요."
+                    !oldPasswordVerified -> "현재 비밀번호를 입력해주세요."
                     firstNewPasswordForSet == null -> "새로운 비밀번호 6자리를 입력해주세요."
                     else -> "다시 한번 입력해주세요."
                 }
@@ -156,7 +226,7 @@ class LockActivity : AppCompatActivity() {
         if (checkingPassword) return
         val input = inputBuffer.toString()
         checkingPassword = true
-        lifecycleScope.launch {
+        passwordCheck = lifecycleScope.launch {
             try {
                 when (mode) {
                     Mode.UNLOCK -> verifyUnlock(input)
@@ -197,15 +267,16 @@ class LockActivity : AppCompatActivity() {
             return
         }
         AppLockManager.savePassword(this, input)
+        firstNewPasswordForSet = null
         AppLockManager.setAppLockEnabled(this, true)
         showToast("비밀번호가 설정되었습니다.")
         completePasswordUpdate()
     }
 
     private suspend fun changePassword(input: String) {
-        if (oldPasswordForChange == null) {
+        if (!oldPasswordVerified) {
             if (AppLockManager.verifyPassword(this, input)) {
-                oldPasswordForChange = input
+                oldPasswordVerified = true
                 updateModeUi()
             } else {
                 showToast("현재 비밀번호가 일치하지 않습니다.")
@@ -225,6 +296,8 @@ class LockActivity : AppCompatActivity() {
             return
         }
         AppLockManager.savePassword(this, input)
+        oldPasswordVerified = false
+        firstNewPasswordForSet = null
         showToast("비밀번호가 변경되었습니다.")
         completePasswordUpdate()
     }
@@ -240,6 +313,8 @@ class LockActivity : AppCompatActivity() {
     }
 
     private fun completePasswordUpdate() {
+        passwordSaved = true
+        setResult(Activity.RESULT_OK)
         AppLockManager.isUnlocked = true
         if (AndroidBiometricAvailability.canAuthenticate(this)) {
             showBiometricPromptForEnabling()
@@ -313,7 +388,7 @@ class LockActivity : AppCompatActivity() {
 
     private fun unlockSuccess() {
         AppLockManager.isUnlocked = true
-        setResult(Activity.RESULT_OK)
+        setResult(if (initialMode == Mode.UNLOCK) Activity.RESULT_OK else Activity.RESULT_CANCELED)
         finish()
     }
 
@@ -323,5 +398,7 @@ class LockActivity : AppCompatActivity() {
 
     private companion object {
         const val MODE_EXTRA = "MODE"
+        private const val PASSWORD_SAVED_STATE = "password_saved"
+        private const val INITIAL_MODE_STATE = "initial_mode"
     }
 }

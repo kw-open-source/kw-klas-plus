@@ -1,5 +1,6 @@
 package com.icecream.kwklasplus.core.session
 
+import com.icecream.kwklasplus.core.demo.DemoSession
 import com.icecream.kwklasplus.core.network.KlasUserAgent
 import com.icecream.kwklasplus.core.security.SecretValue
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +46,7 @@ fun interface SessionLeaseMaintainer {
 }
 
 sealed interface SessionLeaseFailure {
+    data object SessionChanged : SessionLeaseFailure
     data object Storage : SessionLeaseFailure
     data object Timeout : SessionLeaseFailure
     data object Network : SessionLeaseFailure
@@ -116,19 +118,31 @@ class SessionLeaseManager(
     private val operationMutex = Mutex()
 
     override suspend fun maintain(): SessionLeaseResult = operationMutex.withLock {
-        if (com.icecream.kwklasplus.core.demo.DemoSession.active) return@withLock if (!com.icecream.kwklasplus.core.demo.DemoSession.hasSession) SessionLeaseResult.Missing else SessionLeaseResult.Active(
-            SessionLeaseInfo(60, 60, 7200), 1_800_000, false,
-        )
+        val first = checkLease()
+        val result = if (first is SessionLeaseResult.Retry && first.failure == SessionLeaseFailure.SessionChanged) {
+            checkLease()
+        } else first
+        if (DemoSession.active) demoLease() else result
+    }
+
+    private fun demoLease(): SessionLeaseResult = if (!DemoSession.hasSession) SessionLeaseResult.Missing
+        else SessionLeaseResult.Active(SessionLeaseInfo(60, 60, 7200), 1_800_000, false)
+
+    private suspend fun checkLease(): SessionLeaseResult {
+        if (DemoSession.active) return demoLease()
         val session = when (val restored = sessionCoordinator.restore()) {
             is SessionResult.Active -> restored.session
-            SessionResult.Missing -> return@withLock SessionLeaseResult.Missing
-            SessionResult.Expired -> return@withLock SessionLeaseResult.Expired
-            is SessionResult.Failed -> return@withLock retry(SessionLeaseFailure.Storage)
+            SessionResult.Missing -> return SessionLeaseResult.Missing
+            SessionResult.Expired -> return SessionLeaseResult.Expired
+            is SessionResult.Failed -> return retry(SessionLeaseFailure.Storage)
         }
 
-        when (val infoResult = gateway.fetchInfo(session.token, userAgent)) {
+        if (DemoSession.active) return demoLease()
+        val infoResult = gateway.fetchInfo(session.token, userAgent)
+        if (DemoSession.active) return demoLease()
+        return when (infoResult) {
             is SessionInfoResult.Success -> maintainActiveSession(session.token, infoResult.info)
-            SessionInfoResult.SessionExpired -> expireSession()
+            SessionInfoResult.SessionExpired -> expireSession(session.token)
             is SessionInfoResult.HttpFailure -> retry(SessionLeaseFailure.Http(infoResult.statusCode))
             SessionInfoResult.MalformedResponse -> retry(SessionLeaseFailure.MalformedResponse)
             SessionInfoResult.Timeout -> retry(SessionLeaseFailure.Timeout)
@@ -140,12 +154,14 @@ class SessionLeaseManager(
         token: SecretValue,
         initialInfo: SessionLeaseInfo,
     ): SessionLeaseResult {
-        if (initialInfo.remainingSeconds == 0L) return expireSession()
+        if (initialInfo.remainingSeconds == 0L) return expireSession(token)
         if (!policy.shouldExtend(initialInfo)) return markActive(token, initialInfo, extended = false)
 
-        return when (val extension = gateway.extend(token, userAgent)) {
+        val extension = gateway.extend(token, userAgent)
+        if (DemoSession.active) return demoLease()
+        return when (extension) {
             SessionExtensionResult.Success -> verifyExtension(token, initialInfo)
-            SessionExtensionResult.SessionExpired -> expireSession()
+            SessionExtensionResult.SessionExpired -> expireSession(token)
             is SessionExtensionResult.HttpFailure -> retry(SessionLeaseFailure.Http(extension.statusCode))
             SessionExtensionResult.MalformedResponse -> retry(SessionLeaseFailure.MalformedResponse)
             SessionExtensionResult.Timeout -> retry(SessionLeaseFailure.Timeout)
@@ -164,7 +180,7 @@ class SessionLeaseManager(
                 markActive(token, verified.info, extended = true)
             }
         }
-        SessionInfoResult.SessionExpired -> expireSession()
+        SessionInfoResult.SessionExpired -> expireSession(token)
         is SessionInfoResult.HttpFailure -> retry(SessionLeaseFailure.Http(verified.statusCode))
         SessionInfoResult.MalformedResponse -> retry(SessionLeaseFailure.MalformedResponse)
         SessionInfoResult.Timeout -> retry(SessionLeaseFailure.Timeout)
@@ -175,19 +191,26 @@ class SessionLeaseManager(
         token: SecretValue,
         info: SessionLeaseInfo,
         extended: Boolean,
-    ): SessionLeaseResult = when (sessionCoordinator.observeIfStored(token)) {
-        is SessionResult.Active -> SessionLeaseResult.Active(
-            info = info,
-            nextCheckAfterMillis = policy.nextCheckAfterMillis(info),
-            extended = extended,
-        )
+    ): SessionLeaseResult = when (val result = sessionCoordinator.refreshIfStored(token)) {
+        is SessionResult.Active -> if (result.session.token == token) {
+            SessionLeaseResult.Active(
+                info = info,
+                nextCheckAfterMillis = policy.nextCheckAfterMillis(info),
+                extended = extended,
+            )
+        } else {
+            retry(SessionLeaseFailure.SessionChanged)
+        }
+        SessionResult.Missing -> SessionLeaseResult.Missing
         SessionResult.Expired -> SessionLeaseResult.Expired
         else -> retry(SessionLeaseFailure.Storage)
     }
 
-    private suspend fun expireSession(): SessionLeaseResult = when (sessionCoordinator.expire()) {
+    private suspend fun expireSession(token: SecretValue): SessionLeaseResult = when (sessionCoordinator.expireIfStored(token)) {
         SessionResult.Expired -> SessionLeaseResult.Expired
-        else -> retry(SessionLeaseFailure.Storage)
+        SessionResult.Missing -> SessionLeaseResult.Missing
+        is SessionResult.Active -> retry(SessionLeaseFailure.SessionChanged)
+        is SessionResult.Failed -> retry(SessionLeaseFailure.Storage)
     }
 
     private fun retry(failure: SessionLeaseFailure) = SessionLeaseResult.Retry(

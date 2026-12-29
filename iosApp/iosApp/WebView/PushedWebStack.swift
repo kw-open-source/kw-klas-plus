@@ -8,14 +8,16 @@ struct PushedWebStack: View {
 
     var body: some View {
         ZStack {
-            WebViewContainer(webView: holder.webView)
-                .webSurfaceLayout()
-                .accessibilityHidden(
-                    showsPageLoadingOverlay
-                        || holder.isFailed
-                        || holder.javaScriptAlertMessage != nil
-                        || holder.downloadProgress != nil
-                )
+            if !holder.isDisposed {
+                WebViewContainer(webView: holder.webView)
+                    .webSurfaceLayout()
+                    .accessibilityHidden(
+                        showsPageLoadingOverlay
+                            || holder.isFailed
+                            || holder.javaScriptAlertMessage != nil
+                            || holder.downloadProgress != nil
+                    )
+            }
             if showsPageLoadingOverlay {
                 KlasLoadingView(message: "불러오는 중")
             } else if case let .failed(_, category) = holder.navigationState.loadPhase {

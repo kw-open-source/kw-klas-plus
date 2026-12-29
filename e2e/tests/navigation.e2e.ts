@@ -2,18 +2,21 @@ import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
 import { openLoginForm, signInDemo } from './demo-session';
 
-test('login help opens a native sheet and closing it returns to the student ID field', async ({ app, device, screen, platform }) => {
-  const { studentId } = await openLoginForm({ app, screen, platform });
+test('login security link appears on the password step and back returns to student ID', async ({ app, screen, platform }) => {
+  const controls = await openLoginForm({ app, screen, platform });
   const help = platform === 'ios'
-    ? screen.getByRole('button', '로그인은 어떻게 처리되나요?')
+    ? screen.getByRole('button', /로그인 정보는 학교 KLAS 서버로 직접 전달돼요/)
     : screen.getByTestId('login_security_link');
-  const close = platform === 'ios' ? screen.getByRole('button', '닫기') : screen.getByText('닫기');
-  if (platform === 'android') await device.dismissKeyboard();
-  await help.tap();
-  await expect(screen.getByText(/학번과 비밀번호는 이 기기에서 학교 KLAS 서버로 직접 전달돼요/)).toBeVisible({ timeout: 30_000 });
-  await close.tap();
-  await expect(close).toBeHidden();
-  await expect(studentId).toBeVisible();
+  const back = platform === 'ios' ? screen.getByRole('button', '이전 단계') : screen.getByTestId('funnel_back');
+
+  await expect(screen.getByText(/로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다/)).toBeVisible();
+  await expect(help).toBeHidden();
+  await controls.enterDemoStudentId();
+  await expect(help).toBeVisible();
+  await expect(help).toBeEnabled();
+  await back.tap();
+  await expect(controls.studentId).toBeVisible();
+  await expect(help).toBeHidden();
 });
 
 test('native tabs switch between the feed and timetable, including after iOS rotation', async ({ app, device, screen, platform }) => {

@@ -4,7 +4,6 @@ import WebKit
 
 /// HTTP 인증 회귀 시 사용할 KLAS 로그인 페이지 관찰·주입 fallback
 final class IosWebAuthDriver: NSObject, WebAuthDriver, WKNavigationDelegate, WKUIDelegate {
-    static let desktopUserAgent = IosWebAuthScripts.shared.DESKTOP_LOGIN_USER_AGENT
     static let timeoutMillis = Int(IosWebAuthScripts.shared.TIMEOUT_MILLIS)
 
     private let webView: WKWebView
@@ -34,7 +33,6 @@ final class IosWebAuthDriver: NSObject, WebAuthDriver, WKNavigationDelegate, WKU
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.customUserAgent = Self.desktopUserAgent
     }
 
     func authenticate(

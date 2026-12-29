@@ -7,23 +7,55 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+if len(sys.argv) < 3 or sys.argv[1] not in {"junit", "xcresult"}:
+    sys.exit("Usage: ci-test-summary.py {junit|xcresult} PATH...")
+if not os.environ.get("GITHUB_STEP_SUMMARY"):
+    sys.exit("GITHUB_STEP_SUMMARY is required")
+
+
+def cell(value):
+    return " ".join(str(value).splitlines()).replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;")
+
+
 kind, *patterns = sys.argv[1:]
 rows = []
 errors = []
 if kind == 'xcresult':
-    path = Path(patterns[0])
-    if path.exists():
-        result = subprocess.run(['xcrun', 'xcresulttool', 'get', 'test-results', 'tests', '--path', str(path), '--compact'], capture_output=True, text=True)
-        if result.returncode:
-            errors.append('XCTest 결과를 읽지 못했습니다. 실패 아티팩트를 확인하세요.')
+    for raw_path in patterns:
+        path = Path(raw_path)
+        if not path.exists():
+            continue
+        try:
+            result = subprocess.run(
+                ['xcrun', 'xcresulttool', 'get', 'test-results', 'tests', '--path', str(path), '--compact'],
+                capture_output=True, text=True, timeout=60, check=True,
+            )
+            nodes = json.loads(result.stdout)['testNodes']
+            if not isinstance(nodes, list):
+                raise TypeError('testNodes')
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+            errors.append(f'XCTest 결과를 읽지 못했습니다 ({type(error).__name__}). 실패 아티팩트를 확인하세요.')
         else:
-            def visit(node):
+            stack = list(reversed(nodes))
+            had_malformed = False
+            while stack:
+                node = stack.pop()
+                if not isinstance(node, dict):
+                    had_malformed = True
+                    continue
+                children = node.get('children')
+                if children is None:
+                    children = []
+                if not isinstance(children, list):
+                    had_malformed = True
+                    continue
                 if node.get('nodeType') == 'Test Case':
-                    rows.append((node.get('nodeIdentifier', node.get('name', '')), node.get('result', 'Unknown'), node.get('durationInSeconds')))
-                for child in node.get('children', []):
-                    visit(child)
-            for node in json.loads(result.stdout).get('testNodes', []):
-                visit(node)
+                    name = node.get('nodeIdentifier') or node.get('name') or ''
+                    outcome = node.get('result') or 'Unknown'
+                    rows.append((name, outcome, node.get('durationInSeconds')))
+                stack.extend(reversed(children))
+            if had_malformed:
+                errors.append('XCTest 결과 항목을 읽지 못했습니다.')
 else:
     for pattern in patterns:
         for name in sorted(glob.glob(pattern, recursive=True)):
@@ -40,13 +72,13 @@ with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
     if rows:
         summary.write('| 테스트 | 결과 | 시간 |\n| --- | --- | ---: |\n')
         for name, result, duration in rows:
-            safe_name = str(name).replace('|', '\\|').replace('\n', ' ')
+            safe_name = cell(name)
             try:
                 seconds = f'{float(duration):.2f}초'
             except (TypeError, ValueError):
                 seconds = '—'
-            summary.write(f'| {safe_name} | {result} | {seconds} |\n')
+            summary.write(f'| {safe_name} | {cell(result)} | {seconds} |\n')
     else:
         summary.write('테스트 결과가 없습니다. 이전 단계 실패 또는 실행 중단 여부를 확인하세요.\n')
     for error in errors:
-        summary.write(f'\n{error}\n')
+        summary.write(f'\n{cell(error)}\n')

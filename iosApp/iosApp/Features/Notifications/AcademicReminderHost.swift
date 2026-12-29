@@ -16,6 +16,7 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
         .appendingPathComponent("academic_reminders_v1", isDirectory: true)
     private let namespace = "academic_reminders:"
     private var installed = false
+    private let hashLock = NSLock()
     private var hashKey: Data?
     private var refreshScheduleVersion = 0
     #if DEBUG
@@ -32,7 +33,7 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
                 $0.identifier.hasPrefix(self.namespace) && $0.trigger != nil
             }.map(\.identifier))
         }
-        IosReminderRuntime.shared.install(host: self, dependencies: IosSharedDependencies.companion.create(defaults: .standard, secureStore: nil, cookieStore: nil), tokenEncryptor: IosRsaLoginTokenEncryptor())
+        IosReminderRuntime.shared.install(host: self, dependencies: IosSharedDependencies.companion.createDefault(), tokenEncryptor: IosRsaLoginTokenEncryptor())
     }
 
     func registerLaunchHandlers() {
@@ -184,6 +185,8 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
         } catch { return false }
     }
     func hash(value: String) -> String {
+        hashLock.lock()
+        defer { hashLock.unlock() }
         if hashKey == nil {
             let url = root.appendingPathComponent("hash-key")
             if FileManager.default.fileExists(atPath: url.path) {
@@ -313,13 +316,15 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        let info = notification.request.content.userInfo
-        if NoticeMessaging.link(info) != nil && NoticeMessaging.shared.controller.prefs.enabled {
-            completionHandler([.banner, .sound, .list])
-        } else if info["kind"] as? String == "demo", DemoSession.shared.active,
-           (info["generation"] as? NSNumber)?.int64Value == DemoSession.shared.generation {
-            completionHandler([.banner, .sound, .list])
-        } else { completionHandler([]) }
+        Task { @MainActor in
+            let info = notification.request.content.userInfo
+            if NoticeMessaging.link(info) != nil && NoticeMessaging.shared.controller.prefs.enabled {
+                completionHandler([.banner, .sound, .list])
+            } else if info["kind"] as? String == "demo", DemoSession.shared.active,
+               (info["generation"] as? NSNumber)?.int64Value == DemoSession.shared.generation {
+                completionHandler([.banner, .sound, .list])
+            } else { completionHandler([]) }
+        }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {

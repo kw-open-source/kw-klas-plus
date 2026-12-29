@@ -164,6 +164,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
     private var playerWebViewsDisposed = false
+    private val videoBridge by lazy { VideoBridgeDelegate(this) }
     private val playerBridgeCodec = PlayerBridgeCodec()
     private val bridgeMessageAdapters = mutableListOf<AndroidBridgeMessageAdapter>()
     private val webSurfaces = mutableListOf<AndroidWebSurface>()
@@ -171,8 +172,17 @@ class VideoPlayerActivity : AppCompatActivity() {
     companion object {
         private val playbackGate = SingleLecturePlayback<VideoPlayerActivity>()
 
+        private val players = java.util.Collections.newSetFromMap(java.util.WeakHashMap<VideoPlayerActivity, Boolean>())
         private var lastPlayer = java.lang.ref.WeakReference<VideoPlayerActivity>(null)
         private var waitingForResume: DeferredNotice? = null
+
+        internal fun closeForLogout() {
+            cancelWaitingNotice()
+            players.toList().forEach { player ->
+                if (player.isInPictureInPictureMode && player.isTaskRoot) player.finishAndRemoveTask()
+                else player.finish()
+            }
+        }
 
         internal fun cancelWaitingNotice() {
             waitingForResume = null
@@ -214,6 +224,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        players.add(this)
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
         val intentFilter = IntentFilter(ACTION_MEDIA_CONTROL).apply {
             addCategory(Intent.CATEGORY_DEFAULT)
@@ -295,29 +306,27 @@ class VideoPlayerActivity : AppCompatActivity() {
         val listSurface = AndroidWebSurface(listWebView).also(webSurfaces::add)
         val klasSurface = AndroidWebSurface(KLASWebView).also(webSurfaces::add)
         val videoSurface = AndroidWebSurface(VideoWebView).also(webSurfaces::add)
-        val bridgeDelegate = VideoBridgeDelegate(this)
+        val bridgeDelegate = videoBridge
 
         listWebView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             disableScrollBars = false
         )
         bridgeMessageAdapters += createBridgeMessageAdapter(listWebView, bridgeDelegate)
-        listWebView.loadUrl(AppUrls.ONLINE_LECTURE)
 
         KLASWebView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             disableScrollBars = false
         )
         bridgeMessageAdapters += createBridgeMessageAdapter(KLASWebView, bridgeDelegate)
-        if (!DemoSession.active) KLASWebView.loadUrl(AppUrls.KLAS_ONLINE_CONTENTS)
 
         VideoWebView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             disableScrollBars = false,
             mediaPlaybackRequiresUserGesture = false
@@ -333,7 +342,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         listWebView.webViewClient = AndroidWebSurfaceClient(listSurface)
 
-        KLASWebView.webViewClient = object : AndroidWebSurfaceClient(klasSurface) {
+        KLASWebView.webViewClient = object : AndroidWebSurfaceClient(klasSurface, allowSchoolContent = true) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 lectureNavigationRevision += 1
@@ -370,6 +379,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
             }
         }
+        listWebView.loadUrl(AppUrls.ONLINE_LECTURE)
+        if (!DemoSession.active) KLASWebView.loadUrl(AppUrls.KLAS_ONLINE_CONTENTS)
 
         KLASWebView.webChromeClient = object : WebChromeClient() {
             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
@@ -433,7 +444,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         }
 
-        VideoWebView.webViewClient = object : AndroidWebSurfaceClient(videoSurface) {
+        VideoWebView.webViewClient = object : AndroidWebSurfaceClient(videoSurface, allowSchoolContent = true) {
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
                 if (url == "about:blank" && stoppingPlayback) {
@@ -1008,6 +1019,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        players.remove(this)
+        videoBridge.dispose()
         window.decorView.removeCallbacks(noticeFallback)
         pendingNotice = null
         replacementDialog?.dismiss()
@@ -1046,10 +1059,14 @@ class VideoBridgeDelegate(
     private val loadDemoPlayer: (String) -> Unit = { videoPlayerActivity.VideoWebView.loadUrl(it) },
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun dispose() = mainHandler.removeCallbacksAndMessages(null)
+
     private val playerBridgeCodec = PlayerBridgeCodec()
 
     fun completePageLoad() {
-        videoPlayerActivity.runOnUiThread {
+        mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             videoPlayerActivity.listWebView.executeWebScript(
                 LegacyWebScripts.call(
                     LegacyWebCallback.RECEIVE_DATA,
@@ -1067,6 +1084,7 @@ class VideoBridgeDelegate(
 
     fun openInKLAS() {
         mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             videoPlayerActivity.isPlayerVisible = false
             videoPlayerActivity.updatePipActions()
             videoPlayerActivity.listLayout.visibility = View.GONE
@@ -1076,6 +1094,7 @@ class VideoBridgeDelegate(
 
     fun requestOnlineLecture(jsonData: String) {
         mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             if (DemoSession.active) {
                 videoPlayerActivity.withSinglePlayback {
                     videoPlayerActivity.isPlaying = false
@@ -1121,6 +1140,7 @@ class VideoBridgeDelegate(
         isFullscreen: String
     ) {
         mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             if (!videoPlayerActivity.ownsPlayback()) return@post
             val state = playerBridgeCodec.playerState(
                 currTime,
@@ -1154,6 +1174,7 @@ class VideoBridgeDelegate(
 
     fun receiveInitSpeed(currSpeed: String) {
         mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             if (currSpeed.isNullOrEmpty()) {
                 videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(speedText = "1.0x")
             } else {
@@ -1168,6 +1189,7 @@ class VideoBridgeDelegate(
         videoPlayerActivity.lastPlaytime = parsed.playedSeconds.toFloat()
 
         mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(
                 lectureTime = parsed.displayText,
             )
@@ -1176,6 +1198,7 @@ class VideoBridgeDelegate(
 
     fun receiveVideoURL(videoURL: String) {
         mainHandler.post {
+            if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             if (!videoURL.isTrustedKlasContentUrl()) {
                 Toast.makeText(
                     videoPlayerActivity,

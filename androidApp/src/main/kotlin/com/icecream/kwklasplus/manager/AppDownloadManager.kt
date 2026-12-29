@@ -5,9 +5,9 @@ import android.app.DownloadManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.database.Cursor
 import android.net.Uri
 import android.os.Environment
+import kotlinx.coroutines.withContext
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
@@ -16,6 +16,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.icecream.kwklasplus.isTrustedKlasContentUrl
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.icecream.kwklasplus.ui.dialog.ComposeDownloadProgressDialog
 import kotlinx.coroutines.CoroutineScope
@@ -23,8 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
+import com.icecream.kwklasplus.core.platform.DownloadMetadata
+import com.icecream.kwklasplus.core.platform.sanitizeDownloadFileName
 import com.icecream.kwklasplus.core.platform.FileTransfer
 import com.icecream.kwklasplus.core.platform.FileTransferPolicy
 import com.icecream.kwklasplus.core.platform.FileTransferRequest
@@ -63,33 +64,20 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
             val url = safeRequest.url
             val request = DownloadManager.Request(Uri.parse(url))
 
-            val mime = resolveMimeType(url, safeRequest.mimeType)
-            request.setMimeType(mime)
+            val reportedMime = safeRequest.mimeType?.substringBefore(';')?.trim()
 
-            val cookies = CookieManager.getInstance().getCookie(url)
-            if (!cookies.isNullOrBlank()) {
-                request.addRequestHeader("cookie", cookies)
+            downloadCookieHeader(url) { CookieManager.getInstance().getCookie(it) }?.let {
+                request.addRequestHeader("Cookie", it)
             }
             safeRequest.userAgent?.let { request.addRequestHeader("User-Agent", it) }
             request.setDescription("파일 다운로드 중...")
 
-            var filename = safeRequest.suggestedFileName ?: URLUtil.guessFileName(
-                url,
-                safeRequest.contentDisposition,
-                mime,
-            )
-
-            try {
-                filename = URLDecoder.decode(
-                    filename,
-                    StandardCharsets.UTF_8.name()
-                )
-            } catch (_: Exception) {
-            }
-
-            filename =
-                filename.replace("[\\\\/:*?\"<>|]".toRegex(), "_")
-
+            val filename = safeRequest.suggestedFileName
+                ?: DownloadMetadata.resolvedContentDispositionFileName(safeRequest.contentDisposition, reportedMime)
+                ?: sanitizeDownloadFileName(Uri.decode(URLUtil.guessFileName(url, null, reportedMime)))
+                ?: "download"
+            val mime = resolveMimeType(filename, reportedMime)
+            request.setMimeType(mime)
             request.setTitle(filename)
 
             request.setNotificationVisibility(
@@ -121,6 +109,8 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
         }
     }
 
+    private data class DownloadStatus(val status: Int, val downloaded: Long, val total: Long)
+
     private fun showProgressDialog(
         downloadId: Long,
         filename: String,
@@ -136,6 +126,7 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
             },
         )
 
+        if (activity.isFinishing || activity.isDestroyed) return
         dialog.show()
 
         val scope =
@@ -145,86 +136,58 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
                 )
 
         scope.launch {
-            while (downloading) {
-                val query =
-                    DownloadManager.Query()
-                        .setFilterById(downloadId)
+            try {
+                while (downloading) {
+                    val query =
+                        DownloadManager.Query()
+                            .setFilterById(downloadId)
 
-                val cursor: Cursor =
-                    downloadManager.query(query)
-
-                try {
-                    if (cursor.moveToFirst()) {
-                        val status =
-                            cursor.getInt(
-                                cursor.getColumnIndexOrThrow(
-                                    DownloadManager.COLUMN_STATUS
-                                )
-                            )
-
-                        val downloaded =
-                            cursor.getLong(
-                                cursor.getColumnIndexOrThrow(
-                                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR
-                                )
-                            )
-
-                        val total =
-                            cursor.getLong(
-                                cursor.getColumnIndexOrThrow(
-                                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES
-                                )
-                            )
-
-                        when (status) {
-                            DownloadManager.STATUS_SUCCESSFUL -> {
-                                downloading = false
-                                dialog.dismiss()
-                                showCompletionDialog(
-                                    downloadId,
-                                    filename,
-                                    mimeType
+                    val snapshot = withContext(Dispatchers.IO) {
+                        runCatching {
+                            downloadManager.query(query)?.use { cursor ->
+                                if (!cursor.moveToFirst()) return@use null
+                                DownloadStatus(
+                                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                                    cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                                    cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
                                 )
                             }
-
-                            DownloadManager.STATUS_FAILED -> {
-                                downloading = false
-                                dialog.dismiss()
-
-                                Toast.makeText(
-                                    activity,
-                                    "다운로드 실패",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            else -> {
-                                if (total > 0) {
-                                    val progress =
-                                        (downloaded * 100L / total)
-                                            .toInt()
-
-                                    dialog.updateProgress(progress)
-                                }
-                            }
+                        }.getOrNull()
+                    }
+                    if (snapshot == null || !downloading || activity.isFinishing || activity.isDestroyed) {
+                        break
+                    }
+                    when (snapshot.status) {
+                        DownloadManager.STATUS_SUCCESSFUL -> {
+                            downloading = false
+                            if (!activity.isDestroyed && dialog.isShowing) runCatching { dialog.dismiss() }
+                            showCompletionDialog(downloadManager.getUriForDownloadedFile(downloadId), filename, mimeType)
+                        }
+                        DownloadManager.STATUS_FAILED -> {
+                            downloading = false
+                            if (!activity.isDestroyed && dialog.isShowing) runCatching { dialog.dismiss() }
+                            Toast.makeText(activity, "다운로드 실패", Toast.LENGTH_SHORT).show()
+                        }
+                        else -> if (snapshot.total > 0) {
+                            dialog.updateProgress((snapshot.downloaded * 100 / snapshot.total).toInt())
                         }
                     }
-                } finally {
-                    cursor.close()
+                    if (downloading) {
+                        delay(300)
+                    }
                 }
-
-                if (downloading) {
-                    delay(300)
-                }
+            } finally {
+                if (!activity.isDestroyed && dialog.isShowing) runCatching { dialog.dismiss() }
             }
         }
     }
 
     private fun showCompletionDialog(
-        downloadId: Long,
+        uri: Uri?,
         filename: String,
         mimeType: String
     ) {
+        if (activity.isFinishing || activity.isDestroyed) return
         MaterialAlertDialogBuilder(activity)
             .setTitle("다운로드 완료")
             .setMessage(
@@ -232,7 +195,7 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
             )
             .setPositiveButton("열기") { _, _ ->
                 openFile(
-                    downloadId,
+                    uri,
                     filename,
                     mimeType
                 )
@@ -245,16 +208,11 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
     }
 
     private fun openFile(
-        downloadId: Long,
+        uri: Uri?,
         filename: String,
         mimeType: String?
     ) {
         try {
-            val uri =
-                downloadManager.getUriForDownloadedFile(
-                    downloadId
-                )
-
             if (uri == null) {
                 Toast.makeText(
                     activity,
@@ -309,77 +267,11 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
         }
     }
 
-    private fun resolveMimeType(
-        filenameOrUrl: String,
-        mimeType: String?
-    ): String {
-
-        if (!mimeType.isNullOrBlank() &&
-            mimeType != "application/octet-stream"
-        ) {
-            return mimeType
-        }
-
-        val ext =
-            MimeTypeMap.getFileExtensionFromUrl(
-                filenameOrUrl
-            ).lowercase()
-
-        return when (ext) {
-            "pdf" ->
-                "application/pdf"
-
-            "hwp" ->
-                "application/x-hwp"
-
-            "hwpx" ->
-                "application/haansoft-hwpx"
-
-            "doc" ->
-                "application/msword"
-
-            "docx" ->
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-            "xls" ->
-                "application/vnd.ms-excel"
-
-            "xlsx" ->
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-            "ppt" ->
-                "application/vnd.ms-powerpoint"
-
-            "pptx" ->
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-
-            "txt" ->
-                "text/plain"
-
-            "csv" ->
-                "text/csv"
-
-            "jpg",
-            "jpeg" ->
-                "image/jpeg"
-
-            "png" ->
-                "image/png"
-
-            "gif" ->
-                "image/gif"
-
-            "webp" ->
-                "image/webp"
-
-            "zip" ->
-                "application/zip"
-
-            else ->
-                MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(ext)
-                    ?: "application/octet-stream"
-        }
+    private fun resolveMimeType(filename: String, mimeType: String?): String {
+        val resolved = DownloadMetadata.resolvedMimeType(filename, mimeType)
+        if (resolved != "application/octet-stream") return resolved
+        val extension = filename.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: resolved
     }
 
     private fun openDownloadsFolder() {
@@ -402,4 +294,9 @@ class AppDownloadManager(private val activity: Activity) : FileTransfer {
             ).show()
         }
     }
+}
+
+internal fun downloadCookieHeader(url: String, readCookies: (String) -> String?): String? {
+    if (!url.isTrustedKlasContentUrl()) return null
+    return readCookies(url)?.takeUnless { it.isBlank() || it.any(Char::isISOControl) }
 }

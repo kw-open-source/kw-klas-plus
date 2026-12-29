@@ -88,11 +88,14 @@ class PublicNoticeActivity : AppCompatActivity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return false
+                if (!request.isForMainFrame) {
+                    val sub = request.url.toString()
+                    return !(sub == "about:blank" || NoticeLink.inApp(sub, false))
+                }
                 val target = request.url
                 if (NoticeLink.inApp(target.toString(), false)) return false
                 loading = false
-                if (request.hasGesture() && target.scheme == "https" && !target.host.isNullOrBlank() &&
+                if (request.hasGesture() && target.scheme.equals("https", ignoreCase = true) && !target.host.isNullOrBlank() &&
                     target.userInfo == null && target.port == -1
                 ) openPublicLink(target.toString())
                 return true

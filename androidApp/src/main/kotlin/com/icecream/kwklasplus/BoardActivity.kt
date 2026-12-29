@@ -26,7 +26,6 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.JsResult
-import android.webkit.WebResourceRequest
 import android.widget.FrameLayout
 import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
@@ -113,8 +112,8 @@ class BoardActivity : AppCompatActivity() {
         }
         val bridgeDelegate = BoardBridgeDelegate(this)
         webView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true
         )
         bridgeMessageAdapter = AndroidBridgeMessageAdapter(
@@ -125,6 +124,17 @@ class BoardActivity : AppCompatActivity() {
         ).also { it.install() }
         appDependencies.fileTransfer(this).attachTo(webView)
 
+        webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface), allowMessagingAndMaps = true) {
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                onBackPressedCallback.isEnabled = webView.canGoBack()
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                swipeLayout.isRefreshing = false
+            }
+
+        }
         if(type == "list") {
             webView.loadUrl(ProductWebUrls.boardList(title))
         } else if(type == "view"){
@@ -140,39 +150,6 @@ class BoardActivity : AppCompatActivity() {
                 }
                 .setCancelable(false)
                 .show()
-        }
-
-        webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface)) {
-            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                onBackPressedCallback.isEnabled = webView.canGoBack()
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                super.onPageFinished(view, url)
-                swipeLayout.isRefreshing = false
-            }
-
-            override fun shouldOverrideUrlLoading(webView: WebView, webResourceRequest: WebResourceRequest): Boolean {
-                val uri = webResourceRequest.url.toString()
-                if (uri.startsWith("sms:") || uri.startsWith("tel:") || uri.startsWith(MailTo.MAILTO_SCHEME) || uri.startsWith("geo:")) {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                    if (intent.resolveActivity(webView.context.packageManager) != null) {
-                        webView.context.startActivity(intent)
-                    }
-                    return true
-                }
-                
-                if (uri.startsWith("http:") || uri.startsWith("https:")) {
-                    if (uri.isTrustedAppWebUrl()) {
-                        return false
-                    } else {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                        webView.context.startActivity(intent)
-                        return true
-                    }
-                }
-                return false
-            }
         }
 
 

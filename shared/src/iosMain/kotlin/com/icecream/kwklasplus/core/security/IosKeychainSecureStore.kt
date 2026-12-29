@@ -23,6 +23,7 @@ import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSString
+import platform.Foundation.NSUUID
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.Foundation.NSUTF8StringEncoding
@@ -47,6 +48,10 @@ import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
 import platform.Foundation.NSDictionary
 
+internal fun keychainReadFailure(status: Int): IosKeychainStoreException? =
+    if (status == errSecItemNotFound || status == errSecSuccess) null
+    else IosKeychainStoreException(status, "Keychain read failed: status=$status")
+
 class IosKeychainStoreException(
     val status: Int? = null,
     override val message: String,
@@ -65,7 +70,11 @@ class IosKeychainSecureStore private constructor(
         privateAccessGroup = null,
         requireSharedAccessGroup = false,
     )
-    override suspend fun read(key: SecureKey): SecretValue? = readNow(key)
+    override suspend fun read(key: SecureKey): SecretValue? =
+        readAccount(accountName(key), groupForWrite(key), strict = true)
+
+    internal fun readStrictNow(key: SecureKey): SecretValue? =
+        readAccount(accountName(key), groupForWrite(key), strict = true)
 
     fun readNow(key: SecureKey): SecretValue? {
         if (!canUseSharedGroup(key)) return null
@@ -74,7 +83,10 @@ class IosKeychainSecureStore private constructor(
 
     fun readAccount(account: String): SecretValue? = readAccount(account, accessGroup = null)
 
-    fun readAccount(account: String, accessGroup: String?): SecretValue? {
+    fun readAccount(account: String, accessGroup: String?): SecretValue? =
+        readAccount(account, accessGroup, strict = false)
+
+    private fun readAccount(account: String, accessGroup: String?, strict: Boolean): SecretValue? {
         val query = mutableDictionary(capacity = 6) {
             addCf(kSecClass, kSecClassGenericPassword)
             addBridged(kSecAttrService, service)
@@ -89,13 +101,17 @@ class IosKeychainSecureStore private constructor(
                 val status = SecItemCopyMatching(query, result.ptr)
                 when {
                     status == errSecSuccess -> {
-                        val data = CFBridgingRelease(result.value) as? NSData ?: return null
+                        val data = CFBridgingRelease(result.value) as? NSData
+                            ?: if (strict) error("Invalid Keychain data") else return null
                         val text = NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()
                             ?.takeIf { it.isNotBlank() }
-                            ?: return null
+                            ?: if (strict) error("Invalid Keychain value") else return null
                         SecretValue.of(text)
                     }
-                    else -> null
+                    else -> {
+                        if (strict) keychainReadFailure(status)?.let { throw it }
+                        null
+                    }
                 }
             }
         } finally {
@@ -235,8 +251,9 @@ class IosKeychainSecureStore private constructor(
 
         private fun accessGroupIsWritable(group: String): Boolean {
             val probe = IosKeychainSecureStore(service = "com.icecream.kwklasplus.academic-session.probe")
-            if (probe.writeAccountOnce("probe", SecretValue.of("1"), group) != errSecSuccess) return false
-            return runCatching { probe.removeAccount("probe", group) }.isSuccess
+            val account = "probe_${NSUUID().UUIDString}"
+            if (probe.writeAccountOnce(account, SecretValue.of("1"), group) != errSecSuccess) return false
+            return runCatching { probe.removeAccount(account, group) }.isSuccess
         }
 
         private const val ERR_SEC_PARAM: Int = -50

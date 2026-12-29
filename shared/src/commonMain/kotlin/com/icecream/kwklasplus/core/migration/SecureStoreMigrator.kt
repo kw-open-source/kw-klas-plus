@@ -70,6 +70,8 @@ class SecureStoreMigrator(
                     result(migration, SecretMigrationStatus.MIGRATED)
                 }
             }
+        } catch (cause: kotlinx.coroutines.CancellationException) {
+            throw cause
         } catch (_: Throwable) {
             result(migration, SecretMigrationStatus.FAILED)
         }

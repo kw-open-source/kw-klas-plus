@@ -29,6 +29,8 @@ flowchart LR
 
 ## 인증·세션·저장소
 
+로그인 요청은 Android의 `WebSettings.getDefaultUserAgent`와 iOS의 `WKWebView` 기본 User-Agent를 사용합니다. 인증된 KLAS API는 기존 `NuriwareApp` 접미사를 유지합니다. 브리지와 앱 버전을 판별하는 웹뷰는 기본 UA에 `AndroidApp_v<버전>` 또는 `iOSApp_v<버전>`을 유지합니다. iOS 백그라운드와 위젯의 기본 UA 공유 방식은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md)을 따릅니다.
+
 심사용 데모 모드는 [ADR-016](adr/ADR-016-review-demo-mode.md)을 따른다. 예약 계정은 실제 암호화·인증 전에 분리하고 잘못된 데모 비밀번호도 학교에 전송하지 않는다. 데모 SESSION과 fixture는 메모리에만 존재하며 기존 계정·SESSION·cookie는 보존한다. 데모 로그인 여부는 별도 플랫폼 설정의 `demo_session_active`에 기록해 명시적 로그아웃 전까지 복원하고, 프로세스 재시작 시 fixture 데이터는 초기화한다. Android 공통 의존성과 위젯 관찰 대상은 일반 계정 `AppPrefs.MAIN`에 고정하고 화면용 preferences만 전환한다. iOS 위젯의 데모 종료 정리는 앱 수명에 맞춰 한 번 등록한다. Native Ktor·WebView 학교 요청과 웹 legacy proxy fallback을 차단하고 공통 fixture만 사용한다. 신뢰된 origin의 document-start 마커로 Native·웹 상태를 공유하며 브리지 검증은 유지한다. 데모 캘린더·제출·진행률은 메모리에서만 변경하고 로그아웃 시 폐기한다. 위협: 잘못된 데모 계정의 실서버 전송, 미지원 경로의 실서버 fallback, 실제 웹 캐시 노출, 로그아웃 후 늦은 응답, 실계정 알림 ledger·위젯 cache·출입증 저장소의 의도하지 않은 변경이다. 관련 회귀 테스트와 호환 배포·롤백은 ADR에 기록한다.
 
 데모에서도 QR 스캐너·출석 Repository·Native 강의 플레이어·PIN/생체인식 화면·알림 동의 UI·위젯 렌더러는 실계정 경로를 사용한다. 학교 요청만 `DemoFixtures`가 응답한다. 샘플 출석 QR은 `KLASPLUS-DEMO-ATTENDANCE`이며 다른 QR은 거절한다. 앱 잠금은 계정과 무관한 실제 기기 설정으로 사용자 조작에 따라 보안 저장소에 저장하고, 데모 로그아웃으로 해제하지 않는다. 마감 알림의 데모 동의와 ledger는 메모리에서 별도로 관리하며 실계정 ledger/알림을 취소하지 않는다. 권한 동의 뒤 5초 후 OS 로컬 테스트 알림을 등록한다. APNs/FCM/학교 서버는 사용하지 않는다. 데모용 Native 동의 요청은 음수 attempt로 구분해 종료 후 실제 계정의 동의 요청을 완료할 수 없게 한다. iOS 위젯은 별도 App Group 표시 파일과 데모 marker를 사용하고 확장 새로고침에서 학교 요청을 하지 않는다. Android는 일반 cache를 유지하며 더미 snapshot만 렌더러에 전달한다. 종료 시 테스트 알림과 데모 위젯 표시를 제거한다. 데모 영상의 제어 호환 객체와 상태 모니터는 Native 공통 `DemoPlayer.installController()`가 주입한다. Android 데모 재생도 기존 단일 재생 소유권을 획득하며 버튼/PiP 액션은 공통 플레이어 스크립트를 실행한다. 웹의 키보드 핸들러 또는 호환 객체 제공에 의존하지 않는다. 데모 영상 URL은 실배포 리디렉션 목적지 `/demo/native-player`와 기존 `.html` 경로만 동일 HTTPS origin에서 허용한다. 이동 명령의 변수는 지역 범위로 격리해 배포 페이지의 전역 선언과 충돌하지 않게 한다. 데모 할일 시작·마감은 조회 시점의 Clock 기준 상대 날짜로 생성한다.
@@ -114,15 +116,15 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 
 ### Web → Native 메서드
 
-현재 카탈로그는 7개 surface, 92개 명령입니다. 아래 이름은 공개 계약이므로 오타처럼 보이는 `evaluteKLASScript`도 바꾸지 마세요. 정확한 인자 개수·타입은 [`LegacyBridgeCatalog`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/LegacyBridgeCatalog.kt), typed 대응은 [`BridgeMethodId`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeMethodId.kt)가 기준입니다.
+현재 카탈로그는 7개 surface, 97개 명령(표의 76개 surface 메서드 + 모든 surface 공통 KlasApi 3개 × 7 = 21개)입니다. 아래 이름은 공개 계약이므로 오타처럼 보이는 `evaluteKLASScript`도 바꾸지 마세요. 정확한 인자 개수·타입은 [`LegacyBridgeCatalog`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/LegacyBridgeCatalog.kt), typed 대응은 [`BridgeMethodId`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeMethodId.kt)가 기준입니다.
 
-| Surface | 메서드 |
+| Surface | 메서드 (공통 `requestKlasApi`, `readKlasApiChunk`, `cancelKlasApi` 제외) |
 |---|---|
-| Home | `shareTimetableImage`, `openNoticeSettings`, `changeTab`, `evaluate`, `openPage`, `openExternalPage`, `completePageLoad`, `openLibraryQR`, `openLibraryQRSettingsModal`, `openLectureActivity`, `qrCheckIn`, `openDateTimePicker`, `syncCalendar`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `openOptionsMenu`, `openYearHakgiBottomSheet`, `reload`, `performHapticFeedback`, `requestIdCardQRValue`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
+| Home | `requestSearchData`, `openSearchAgent`, `setSearchOverlayOpen`, `openSearchBoard`, `shareTimetableImage`, `openNoticeSettings`, `changeTab`, `evaluate`, `openPage`, `openExternalPage`, `completePageLoad`, `openLibraryQR`, `openLibraryQRSettingsModal`, `openLectureActivity`, `qrCheckIn`, `openDateTimePicker`, `syncCalendar`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `openOptionsMenu`, `openYearHakgiBottomSheet`, `reload`, `performHapticFeedback`, `requestIdCardQRValue`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
 | Lecture | `completePageLoad`, `openPage`, `getBoardPath`, `openBoardList`, `openBoardView`, `openExternalLink`, `evaluteKLASScript`, `openOnlineLecture`, `openLecturePlan`, `openQRScan`, `openWebViewBottomSheet`, `closeWebViewBottomSheet` |
 | Board | `openPage`, `openExternalLink`, `completePageLoad` |
 | Lecture plan | `completePageLoad`, `openPage`, `openExternalPage` |
-| Link | `openPage`, `openLecturePlanPage`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `completePageLoad` |
+| Link | `takeSearchContext`, `openPage`, `openLecturePlanPage`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `completePageLoad` |
 | Video | `completePageLoad`, `openExternalLink`, `openInKLAS`, `requestOnlineLecture`, `receivePlayerStates`, `receiveInitSpeed`, `receiveVideoData`, `receiveVideoURL`, `performHapticFeedback` |
 | Settings | `openNoticeNotificationSettings`, `completePageLoad`, `changeAppTheme`, `openYearHakgiSelectModal`, `openLibraryQRSettingsModal`, `openExternalLink`, `performHapticFeedback`, `setAppLockEnabled`, `setAppLockPassword`, `setBiometricEnabled`, `getAppLockSettings`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
 
@@ -190,7 +192,7 @@ Android·iOS 홈은 전체 학기 식별자를 유지하고 선택 학기의 과
 
 ### 보안 위협과 회귀 검증
 
-- 위젯 인증과 로그아웃이 겹쳐도 공유 SESSION이 다시 저장되지 않아야 합니다. `IosAcademicWidgetSessionContractTest`는 별도 파일 잠금 인스턴스와 두 코디네이터로 늦은 인증 결과·계정 변경·저장 중 로그아웃을 검증합니다.
+- 위젯 인증과 로그아웃이 겹쳐도 공유 SESSION이 다시 저장되지 않아야 합니다. `IosAcademicWidgetSessionContractTest`는 별도 파일 잠금 인스턴스와 두 코디네이터로 늦은 인증 결과·계정 변경·저장 중 로그아웃을 검증합니다. iOS 학사일정 위젯은 인증 정보 조회 오류를 자격 증명 부재와 구분해 재시도합니다.
 - QR 잠금 예외는 QR만 허용합니다. iOS는 예외가 활성화되었거나 앱이 잠겨 있으면 홈을 불투명하게 가리고 접근성·터치를 차단합니다. 기존 홈 WebView 인스턴스와 QR 시트 크기는 유지합니다. `IosAppLockStoreTests`에서 보호 화면 렌더링을 검증합니다.
 - iOS가 세션 복원 중일 때 도서관 QR 위젯에서 요청한 출입증 설정은 복원 결과를 기다립니다. KLAS 인증 상태와 앱 잠금을 확인한 뒤에만 설정 시트를 열고, 보류 중 앱이 백그라운드로 이동하면 요청을 폐기합니다.
 - 외부 프레임·큰 문자열·과도한 JSON 중첩은 파서 호출 전에 거부합니다. `JsonBridgeRouterTest`, `BridgeJsonCodecTest`, `IosBridgeMessageAdapterTests`에서 거부와 정상 요청을 함께 검증합니다.
@@ -203,3 +205,15 @@ Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목�
 
 
 세션·API 진단은 정상 만료와 확인된 로그인 리디렉션을 수집하지 않는다. 복원 실패는 저장소·쿠키 등 단계만 기록한다. 파싱 오류에는 스키마에서 확인한 필드명과 오류 종류를 포함할 수 있으나 값·원문·인증정보는 전송하지 않는다. 수집 경계와 회귀 검증은 [ADR-014](adr/ADR-014-native-sentry-observability.md)를 따른다.
+
+## 세션과 문서 전환 시 보안 경계
+
+- 공용 KLAS HTTP 클라이언트는 리디렉션을 자동 추적하지 않는다. 과제 진입은 슬래시 하나로 시작하는 KLAS 경로만 받는다. 학교 콘텐츠 호스트는 HTTPS와 유효한 ASCII 호스트 레이블을 검사하고 VIDEO 브리지의 학교 도메인 예외는 하위 도메인에만 적용한다.
+- 만료 응답을 처리할 때 요청 토큰과 저장 토큰을 같은 잠금 안에서 비교한다. 쿠키 동기화 실패나 취소 시 이전 상태를 복원하고, 저장과 쿠키 반영 후에만 백그라운드 재인증을 허용한다. Android 로그아웃 시 도서관 비밀번호와 인증 캐시도 삭제한다. 기기 잠금과 공개 공지 설정은 유지한다.
+- Android는 WebView 데이터와 공지 설정을 백업 및 기기 이전에서 제외한다. 홈 문서 이동 시 이전 브리지 요청과 분할 응답을 폐기한다. iOS에서는 취소된 WebKit 요청에도 오류로 한 번 응답한다.
+- iOS는 백그라운드 진입 후 연속 시계로 경과 시간을 다시 계산해 프로세스가 일시 중단되어도 잠금 유예 시간을 지킨다. Android PIN 변경 중 화면이 정지하면 기존 PIN 확인을 무효화한다. 위젯의 QR 표시 예외는 출입증 설정에 적용하지 않는다. Android 잠금 화면은 재생성 시 실제로 수락한 모드를 복원하며, PIN 저장 완료만으로 잠금을 해제하지 않는다.
+- 홈의 시간표·과목·피드·QR 준비 요청이 만료되면 안내 전과 확인 시점에 요청 토큰을 저장 세션과 대조합니다. 대체 세션이 있으면 쿠키와 홈 상태를 복구합니다. 요청 토큰이 없는 경우 저장된 세션을 삭제하지 않습니다. iOS는 포그라운드 복귀와 피드 요청 시 복원된 토큰을 네이티브 경로와 홈 웹뷰에 반영합니다. 포그라운드 복귀 시 쿠키를 동기화하고, 세션 토큰이 바뀐 경우에만 현재 열린 피드를 다시 조회합니다. iOS 홈을 다시 로드하거나 종료하면 이전 만료 확인 콜백을 무시합니다.
+- iOS는 PIN 해시와 솔트가 모두 없고 잠금이 꺼져 있어야 새 PIN을 설정합니다. 조회 오류나 일부 값 누락 시 설정을 막고 저장 직전에 기존 값 유무를 다시 확인합니다. PIN이 저장되어 있고 잠금이 꺼져 있으면 앱 설정에서 기존 PIN을 확인한 뒤 잠금을 켭니다. 출입증 설정 시트는 비활성 시 숨기고 백그라운드 진입 시 닫으며 입력값을 비웁니다. 설정 화면이 교체되면 이전 생체 인증 결과를 새 잠금 화면에 적용하지 않습니다.
+- iOS 홈의 `openPage`는 공지 상세와 신뢰한 앱·학교 콘텐츠를 앱 안에서 열고 그 밖의 검증된 HTTP(S) 주소를 외부로 전달합니다. 웹뷰의 자동 리디렉션은 외부 앱을 실행하지 않습니다. Android 게시판·링크·과제에서 사용자가 최상위 프레임의 문자·지도 링크를 누르면 번호 또는 좌표와 검색어를 검증합니다.
+- 알림 설정 시도 ID는 프로세스 내에서 단조 증가하며 데모 요청은 음수로 구분합니다. 이전 데모에서 늦게 도착한 결과가 다음 데모의 권한 요청을 완료할 수 없습니다.
+- Android 인증 다운로드는 최초 학교 HTTPS 주소를 검증한 뒤 시스템 DownloadManager에 맡긴다. 리디렉션 시 최초 쿠키가 다른 호스트에 전달될 수 있다. 다운로드, 세션, 브리지의 위협 및 회귀 검증과 롤백은 [ADR-020](adr/ADR-020-session-and-webview-boundaries.md)에 기록한다.

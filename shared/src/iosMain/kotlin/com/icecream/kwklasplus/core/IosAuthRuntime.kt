@@ -50,6 +50,7 @@ class IosAuthRuntime(
     }
 
     private fun attachDemo(defaults: NSUserDefaults): Boolean {
+        cancelStartup()
         dependencies = IosSharedDependencies(
             defaults = defaults,
             secureStoreOverride = com.icecream.kwklasplus.core.demo.DemoSecureStore(),
@@ -61,6 +62,7 @@ class IosAuthRuntime(
     }
 
     fun endDemo() {
+        cancelStartup()
         stopSessionKeepAlive()
         NSUserDefaults.standardUserDefaults.removePersistentDomainForName(demoSuite)
         dependencies = realDependencies
@@ -78,8 +80,16 @@ class IosAuthRuntime(
     }
 
     fun loadCredential(onResult: (StoredCredential?) -> Unit) {
+        cancelStartup()
         startupJob = scope.launch {
-            onResult(runCatching { dependencies.credentialStore.load() }.getOrNull())
+            val credential = try {
+                dependencies.credentialStore.load()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (isActive) onResult(credential)
         }
     }
 
@@ -90,14 +100,23 @@ class IosAuthRuntime(
     }
 
     fun restoreSession(onResult: (SessionResult) -> Unit) {
-        scope.launch {
-            onResult(dependencies.sessionCoordinator.restore())
+        cancelStartup()
+        startupJob = scope.launch {
+            val result = dependencies.sessionCoordinator.restore()
+            if (isActive) onResult(result)
         }
     }
 
     fun maintainSession(userAgent: String, onResult: (SessionLeaseResult) -> Unit) {
+        cancelStartup()
         startupJob = scope.launch {
-            onResult(leaseManager(userAgent).maintain())
+            val manager = runCatching { leaseManager(userAgent) }.getOrNull()
+            val result = manager?.maintain()
+                ?: SessionLeaseResult.Retry(
+                    failure = com.icecream.kwklasplus.core.session.SessionLeaseFailure.Storage,
+                    retryAfterMillis = 60_000L,
+                )
+            if (isActive) onResult(result)
         }
     }
 
@@ -106,13 +125,15 @@ class IosAuthRuntime(
         plainPassword: String,
         onResult: (CredentialPreparationResult) -> Unit,
     ) {
-        scope.launch {
-            onResult(
-                dependencies.prepareCredentialUseCase.prepare(
-                    accountId,
-                    PlainPassword.of(plainPassword),
-                ),
-            )
+        cancelStartup()
+        startupJob = scope.launch {
+            val password = runCatching { PlainPassword.of(plainPassword) }.getOrNull()
+            val result = if (password == null) {
+                CredentialPreparationResult.Failure(com.icecream.kwklasplus.core.auth.AuthFailure.InvalidCredentials)
+            } else {
+                dependencies.prepareCredentialUseCase.prepare(accountId, password)
+            }
+            if (isActive) onResult(result)
         }
     }
 
@@ -121,8 +142,10 @@ class IosAuthRuntime(
         credential: StoredCredential,
         onResult: (LoginResult) -> Unit,
     ) {
-        scope.launch {
-            onResult(dependencies.loginUseCase(driver).resume(credential))
+        cancelStartup()
+        startupJob = scope.launch {
+            val result = dependencies.loginUseCase(driver).resume(credential)
+            if (isActive) onResult(result)
         }
     }
 
@@ -131,11 +154,11 @@ class IosAuthRuntime(
         credential: StoredCredential,
         onResult: (LoginResult) -> Unit,
     ) {
+        cancelStartup()
         startupJob = scope.launch {
-            onResult(
-                dependencies.loginUseCase(dependencies.httpAuthDriver(tokenEncryptor))
-                    .resume(credential),
-            )
+            val result = dependencies.loginUseCase(dependencies.httpAuthDriver(tokenEncryptor))
+                .resume(credential)
+            if (isActive) onResult(result)
         }
     }
 
@@ -147,7 +170,7 @@ class IosAuthRuntime(
         sessionKeepAliveJob?.cancel()
         sessionKeepAliveJob = scope.launch {
             if (initialDelayMillis > 0L) delay(initialDelayMillis)
-            val manager = leaseManager(userAgent)
+            val manager = runCatching { leaseManager(userAgent) }.getOrNull() ?: return@launch
             while (isActive) {
                 when (val result = manager.maintain()) {
                     is SessionLeaseResult.Active -> delay(result.nextCheckAfterMillis)
@@ -168,20 +191,13 @@ class IosAuthRuntime(
     }
 
     fun wipeForFailedLogin(onDone: () -> Unit) {
+        cancelStartup()
         stopSessionKeepAlive()
         scope.launch {
             runCatching { dependencies.sessionCoordinator.expire() }
             runCatching { dependencies.credentialStore.clear() }
             runCatching { dependencies.libraryService.clearAll() }
             dependencies.clearNonSecretPreferences()
-            onDone()
-        }
-    }
-
-    fun expireSession(onDone: () -> Unit) {
-        stopSessionKeepAlive()
-        scope.launch {
-            runCatching { dependencies.sessionCoordinator.expire() }
             onDone()
         }
     }
@@ -193,8 +209,15 @@ class IosAuthRuntime(
     }
 
     fun observeSessionToken(token: String, onResult: (SessionResult) -> Unit) {
-        scope.launch {
-            onResult(dependencies.sessionCoordinator.observe(SecretValue.of(token)))
+        cancelStartup()
+        startupJob = scope.launch {
+            val secret = runCatching { SecretValue.of(token) }.getOrNull()
+            val result = if (secret == null) {
+                SessionResult.Expired
+            } else {
+                dependencies.sessionCoordinator.observe(secret)
+            }
+            if (isActive) onResult(result)
         }
     }
 

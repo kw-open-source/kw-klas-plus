@@ -48,9 +48,35 @@ import com.icecream.kwklasplus.core.session.SecureSessionStore
 import com.icecream.kwklasplus.core.session.SessionCoordinator
 import com.icecream.kwklasplus.core.session.SessionLeaseManager
 import com.icecream.kwklasplus.core.session.WebCookieStore
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.useContents
+import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSDate
 import platform.Foundation.timeIntervalSince1970
+
+object IosPlatformUserAgent {
+    private const val KEY = "webview_default_user_agent"
+    private val defaults by lazy {
+        IosAcademicWidgetDisplayStore.APP_GROUP?.let { NSUserDefaults(suiteName = it) }
+            ?: NSUserDefaults.standardUserDefaults
+    }
+
+    fun record(value: String) {
+        if (!isValid(value)) return
+        if (defaults.stringForKey(KEY) != value) defaults.setObject(value, KEY)
+    }
+
+    fun current(): String = resolve(defaults.stringForKey(KEY))
+
+    private fun isValid(value: String) = value.isNotBlank() && value.all { it in ' '..'~' }
+
+    @OptIn(ExperimentalForeignApi::class)
+    internal fun resolve(stored: String?): String = stored?.takeIf(::isValid)
+        ?: NSProcessInfo.processInfo.operatingSystemVersion.useContents {
+            "iOS/$majorVersion.$minorVersion.$patchVersion"
+        }
+}
 
 class IosSharedDependencies(
     private val defaults: NSUserDefaults = NSUserDefaults.standardUserDefaults,
@@ -66,11 +92,13 @@ class IosSharedDependencies(
     private val longRunningClient by lazy { createIosKlasHttpClient(timeoutMillis = 30_000) }
     private val libraryClient by lazy { createIosKlasHttpClient(timeoutMillis = 10_000) }
 
+    internal fun klasUserAgent() = KlasUserAgent.fromPlatform(IosPlatformUserAgent.current())
+
     val klasApiCore by lazy {
         com.icecream.kwklasplus.core.network.KlasApiCore(
             httpClient,
             { secureStore.read(com.icecream.kwklasplus.core.platform.SecureKey.SESSION_TOKEN) },
-            { KlasUserAgent.fromPlatform("KLAS+ iOS") },
+            { klasUserAgent() },
             { defaults.stringForKey("yearHakgi") },
         )
     }
@@ -93,7 +121,7 @@ class IosSharedDependencies(
         com.icecream.kwklasplus.core.notification.AcademicReminderSource(
             KlasSessionHttpClient(httpClient),
             { secureStore.read(com.icecream.kwklasplus.core.platform.SecureKey.SESSION_TOKEN) },
-            { KlasUserAgent.fromPlatform("KLAS+ iOS reminders") },
+            { klasUserAgent() },
         )
     }
     val calendarRepository: CalendarRepository by lazy {
@@ -121,7 +149,13 @@ class IosSharedDependencies(
 
     val librarySessionCache: IosLibrarySessionCache by lazy {
         IosLibrarySessionCache(
-            secrets = IosKeychainLibraryAccountSecrets(iosKeychainStore),
+            secrets = if (secureStoreOverride == null) IosKeychainLibraryAccountSecrets(iosKeychainStore)
+            else object : com.icecream.kwklasplus.core.library.LibraryAccountSecretStore {
+                private val values = mutableMapOf<String, com.icecream.kwklasplus.core.security.SecretValue>()
+                override fun readAccount(account: String) = values[account]
+                override fun writeAccount(account: String, value: com.icecream.kwklasplus.core.security.SecretValue) { values[account] = value }
+                override fun removeAccount(account: String) { values.remove(account) }
+            },
             defaults = defaults,
             clock = clock,
         )
@@ -157,7 +191,7 @@ class IosSharedDependencies(
         IosAcademicWidgetSharedFlags(
             when {
                 sharedDefaults != null -> sharedDefaults
-                widgetExtension -> defaults
+                widgetExtension || secureStoreOverride != null || cookieStoreOverride != null -> defaults
                 else -> IosAcademicWidgetDisplayStore.APP_GROUP?.let { NSUserDefaults(suiteName = it) }
             }
         )
@@ -176,7 +210,13 @@ class IosSharedDependencies(
 
     val appLockCredentialCodec by lazy { IosAppLockCredentialCodec() }
 
-    val appLockSecretStore by lazy { IosAppLockSecretStore(iosKeychainStore) }
+    val appLockSecretStore by lazy {
+        if (secureStoreOverride != null && secureStoreOverride !is IosKeychainSecureStore) {
+            IosAppLockSecretStore.inMemory()
+        } else {
+            IosAppLockSecretStore(iosKeychainStore)
+        }
+    }
 
     val appLockStore by lazy {
         IosAppLockStore(defaults, appLockSecretStore, appLockCredentialCodec)
@@ -223,7 +263,8 @@ class IosSharedDependencies(
         }
         SessionCoordinator(
             primary, cookies, clock,
-            mutationGuard = com.icecream.kwklasplus.core.session.IosSessionMutationGuard(),
+            mutationGuard = if (secureStoreOverride != null || cookieStoreOverride != null) null
+            else com.icecream.kwklasplus.core.session.IosSessionMutationGuard(),
         )
     }
 
@@ -236,7 +277,7 @@ class IosSharedDependencies(
     )
 
     fun httpAuthDriver(tokenEncryptor: LoginTokenEncryptor): WebAuthDriver =
-        IosHttpAuthDriver(tokenEncryptor)
+        IosHttpAuthDriver(tokenEncryptor, IosPlatformUserAgent.current())
 
     fun reminderSessionRecovery(tokenEncryptor: LoginTokenEncryptor) =
         com.icecream.kwklasplus.core.notification.ReminderSessionRecovery(sessionLeaseGateway, httpAuthDriver(tokenEncryptor), sessionCoordinator)
@@ -271,6 +312,8 @@ class IosSharedDependencies(
     }
 
     companion object {
+        fun createDefault(): IosSharedDependencies = IosSharedDependencies()
+
         fun create(
             defaults: NSUserDefaults,
             secureStore: SecureStore? = null,

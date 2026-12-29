@@ -62,7 +62,8 @@ class LinkViewActivity : AppCompatActivity() {
     lateinit var webView: WebView
     lateinit var onBackPressedCallback: OnBackPressedCallback
     var isOpenWebViewBottomSheet: Boolean = false
-    private var isLoading by mutableStateOf(true)
+    internal var isLoading by mutableStateOf(true)
+        private set
     private var bridgeMessageAdapter: AndroidBridgeMessageAdapter? = null
     private var webSurface: AndroidWebSurface? = null
 
@@ -90,7 +91,7 @@ class LinkViewActivity : AppCompatActivity() {
             finish()
             return
         }
-        sessionId = intent.getStringExtra(IntentExtras.SESSION_ID).toString()
+        sessionId = intent.getStringExtra(IntentExtras.SESSION_ID).orEmpty()
 
         webView = AppWebView(this)
         webSurface = AndroidWebSurface(webView)
@@ -105,8 +106,8 @@ class LinkViewActivity : AppCompatActivity() {
 
         val bridgeDelegate = LinkBridgeDelegate(this)
         webView.configureAppWebView(
-            allowFileAccess = true,
-            allowContentAccess = true,
+            allowFileAccess = false,
+            allowContentAccess = false,
             javaScriptCanOpenWindowsAutomatically = true,
             disableScrollBars = false
         )
@@ -117,9 +118,8 @@ class LinkViewActivity : AppCompatActivity() {
             LinkLegacyBridgeCommandHandler(bridgeDelegate),
         ).also { it.install() }
         appDependencies.fileTransfer(this).attachTo(webView)
-        webView.loadUrl(url)
 
-        webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface)) {
+        webView.webViewClient = object : AndroidWebSurfaceClient(requireNotNull(webSurface), allowSchoolContent = true, allowMessagingAndMaps = true) {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 showLoading()
@@ -129,6 +129,7 @@ class LinkViewActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 hideLoading()
 
+                if (!url.isTrustedKlasContentUrl() && !url.isTrustedAppWebUrl()) return
                 if(url.contains("UserFindMemberNoPage.do")) {
                     webView.executeWebScript(KlasWebAutomationScripts.configureMemberNumberRecoveryPage())
                 } else if(url.contains("UserFrstModPwdPage.do") || url.contains("UserFindPwdPage.do")) {
@@ -138,30 +139,26 @@ class LinkViewActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                super.onReceivedError(view, request, error)
+                if (request.isForMainFrame) hideLoading()
+            }
+
             override fun shouldOverrideUrlLoading(webView: WebView, webResourceRequest: WebResourceRequest): Boolean {
-                val uri = webResourceRequest.url.toString()
-                if (uri.startsWith("sms:") || uri.startsWith("tel:") || uri.startsWith(MailTo.MAILTO_SCHEME) || uri.startsWith("geo:")) {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                    if (intent.resolveActivity(webView.context.packageManager) != null) {
-                        webView.context.startActivity(intent)
-                    }
-                    return true
-                }
-                
-                if (uri.startsWith("http:") || uri.startsWith("https:")) {
-                    if (uri.isTrustedAppWebUrl()) {
-                        return false
-                    } else {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-                        webView.context.startActivity(intent)
-                        return true
-                    }
-                }
-                return false
+                if (!webResourceRequest.isForMainFrame) return super.shouldOverrideUrlLoading(webView, webResourceRequest)
+                val target = webResourceRequest.url
+                if (webResourceRequest.isRedirect && target.scheme.equals("https", true) &&
+                    target.host.equals(Uri.parse(url).host, true) && target.port == Uri.parse(url).port &&
+                    target.toString().isAllowedWebUrl()
+                ) return false
+                val blocked = super.shouldOverrideUrlLoading(webView, webResourceRequest)
+                if (blocked) hideLoading()
+                return blocked
             }
         }
 
 
+        webView.loadUrl(url)
         webView.webChromeClient = object : WebChromeClient() {
             private var customView: View? = null
             private var customViewCallback: CustomViewCallback? = null

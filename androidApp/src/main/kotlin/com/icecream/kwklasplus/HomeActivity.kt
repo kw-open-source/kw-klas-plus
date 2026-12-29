@@ -142,7 +142,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.coroutines.resume
-import kotlin.system.exitProcess
 
 private const val VIEWPORT_LAYOUT_RETRY_LIMIT = 12
 
@@ -250,7 +249,8 @@ class HomeActivity : AppCompatActivity() {
     private var feedInjectionVersion=0L
     private var feedRefreshJob: Job? = null
     private var timetableForWebview: String = ""
-    lateinit var sessionIdForOtherClass: String
+    private val homeSession = HomeSessionState { appDependencies.sessionCoordinator.restore() }
+    val sessionIdForOtherClass: String get() = homeSession.token
     lateinit var loadingDialog: ComposeLoadingDialog
     lateinit var yearHakgiList: Array<String>
     var yearHakgi: String = ""
@@ -364,7 +364,6 @@ class HomeActivity : AppCompatActivity() {
                         Toast.makeText(this@HomeActivity, "한 번 더 뒤로 가면 앱이 꺼져요.", Toast.LENGTH_SHORT).show()
                     } else {
                         finishAffinity()
-                        exitProcess(0)
                     }
                 }
             }
@@ -378,7 +377,6 @@ class HomeActivity : AppCompatActivity() {
         installHomeContent()
         lifecycleScope.launch {
             val sessionId = restoreSessionId() ?: return@launch
-            sessionIdForOtherClass = sessionId
             startHome(sessionId)
         }
     }
@@ -482,8 +480,10 @@ class HomeActivity : AppCompatActivity() {
         checkForUpdates()
     }
 
-    private suspend fun restoreSessionId(): String? =
-        when (val result = appDependencies.sessionCoordinator.restore()) {
+    private suspend fun restoreSessionId(): String? {
+        val result = homeSession.restore()
+        if (loggingOut) return null
+        return when (result) {
             is SessionResult.Active -> result.session.token.reveal()
             else -> {
                 showLoginErrorToast()
@@ -492,6 +492,8 @@ class HomeActivity : AppCompatActivity() {
                 null
             }
         }
+
+    }
 
     private fun checkForUpdates() {
         val appUpdateInfoTask = appUpdateManager.appUpdateInfo
@@ -548,18 +550,24 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (loggingOut) return
         if (redirectToLoginIfSetupIncomplete()) return
         appDependencies.reminders.foreground()
         appDependencies.academicWidgets.foreground()
         if (::webView.isInitialized && currentTab=="feed" && yearHakgi.isNotBlank())sendDeadlineAndTimetableToWebView()
         if (yearHakgi.isNotBlank()) {
             lifecycleScope.launch {
-                val token = (appDependencies.sessionCoordinator.restore() as? SessionResult.Active)
+                val token = (homeSession.restore() as? SessionResult.Active)
                     ?.session?.token?.reveal()
-                if (token != null) getTimetableData(token, reportSessionExpiry = false)
+                if (token != null && !loggingOut) {
+                    getTimetableData(token, reportSessionExpiry = false)
+                }
             }
         }
         if (::loadingDialog.isInitialized) hideLoading()
+        if (isIdCardModalActive) {
+            updateSecurityAndBrightness(true)
+        }
 
         appUpdateManager.appUpdateInfo.addOnSuccessListener { appUpdateInfo ->
             if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED && ::webView.isInitialized) {
@@ -576,6 +584,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        expiryDialog?.dismiss()
         isViewportSyncDisposed = true
         calendarBottomSheetImeCoordinator?.dispose()
         calendarBottomSheetImeCoordinator = null
@@ -729,6 +738,7 @@ class HomeActivity : AppCompatActivity() {
 
     private fun initWebView() {
         webView.post(Runnable {
+            if (loggingOut || isFinishing || isDestroyed) return@Runnable
             val bridgeDelegate = HomeBridgeDelegate(this)
             webView.configureAppWebView()
             webSurface?.dispose()
@@ -746,7 +756,10 @@ class HomeActivity : AppCompatActivity() {
                 val pInfo: PackageInfo =
                     baseContext.packageManager.getPackageInfo(baseContext.packageName, 0)
                 val version = pInfo.longVersionCode
-                webView.settings.userAgentString += " AndroidApp_v${version}"
+                val suffix = " AndroidApp_v${version}"
+                if (!webView.settings.userAgentString.contains(suffix)) {
+                    webView.settings.userAgentString += suffix
+                }
             } catch (e: PackageManager.NameNotFoundException) {
                 e.printStackTrace()
             }
@@ -777,20 +790,7 @@ class HomeActivity : AppCompatActivity() {
                 finishWebPageLoad()
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                if (url.isTrustedAppWebUrl()) {
-                    return false
-                } else {
-                    if (openValidatedExternalDestination(url) !is PlatformActionResult.Success) {
-                        Toast.makeText(
-                            this@HomeActivity,
-                            "이 링크를 열 수 없습니다.",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    return true
-                }
-            }
+
         }
     }
 
@@ -896,6 +896,21 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private open inner class HomeWebViewClient : com.icecream.kwklasplus.platform.web.DemoWebViewClient() {
+        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            view?.let(AndroidBridgeMessageAdapter::resetForNavigation)
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) return request.url.scheme?.lowercase() in setOf("file", "content", "intent")
+            val url = request.url.toString()
+            if (url.isTrustedAppWebUrl() || url == "about:blank") return false
+            if (request.hasGesture() && openValidatedExternalDestination(url) !is PlatformActionResult.Success) {
+                Toast.makeText(this@HomeActivity, "이 링크를 열 수 없습니다.", Toast.LENGTH_SHORT).show()
+            }
+            return true
+        }
+
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             super.onReceivedError(view, request, error)
             if (!request.isForMainFrame || !request.url.toString().isTrustedAppWebUrl()) return
@@ -1018,18 +1033,18 @@ class HomeActivity : AppCompatActivity() {
             account == appPreferences.getString(AppPrefs.KW_ID, null)
         feedRefreshJob?.cancel()
         feedRefreshJob = lifecycleScope.launch {
-            val session = when (val restored = appDependencies.sessionCoordinator.restore()) {
+            val session = when (val restored = homeSession.restore()) {
                 is SessionResult.Active -> restored.session.token.reveal()
                 is SessionResult.Failed -> {
                     if (isCurrent()) showDeadlineFeedFailure(::isCurrent)
                     return@launch
                 }
                 else -> {
-                    if (isCurrent()) showSessionExpiredDialog()
+                    if (isCurrent()) checkHomeExpiry(null)
                     return@launch
                 }
             }
-            if (!isCurrent()) return@launch
+            if (!isCurrent() || loggingOut) return@launch
             val agent = KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(this@HomeActivity))
             val terms = appDependencies.academicRepository.fetchSelectedTerm(
                 SecretValue.of(session), agent, selectedTerm, allowFallback = false,
@@ -1051,7 +1066,7 @@ class HomeActivity : AppCompatActivity() {
                     sendDeadlineFeed("PARTIAL", codec.encodePartial(result.subjects), ::isCurrent)
                     Toast.makeText(this@HomeActivity, "일부 할 일을 불러오지 못했어요.", Toast.LENGTH_SHORT).show()
                 }
-                DeadlinesResult.SessionExpired -> showSessionExpiredDialog()
+                DeadlinesResult.SessionExpired -> checkHomeExpiry(session)
                 else -> showDeadlineFeedFailure(::isCurrent)
             }
             webView.executeWebScript(
@@ -1110,8 +1125,10 @@ class HomeActivity : AppCompatActivity() {
                     launch { getTimetableData(sessionId) }
                 }.invokeOnCompletion {
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || loggingOut) return@runOnUiThread
                         initWebView()
                         webView.postDelayed({
+                            if (loggingOut || isFinishing || isDestroyed) return@postDelayed
                             if (!openWidgetIfRequested()) switchToTab("feed")
                             loadingDialog.dismiss()
                         }, 100)
@@ -1134,7 +1151,6 @@ class HomeActivity : AppCompatActivity() {
         showLoading()
         lifecycleScope.launch {
             val sessionId = restoreSessionId() ?: return@launch
-            sessionIdForOtherClass = sessionId
             reloadDataWithSession(sessionId)
         }
     }
@@ -1149,6 +1165,7 @@ class HomeActivity : AppCompatActivity() {
                 launch { getTimetableData(sessionId) }
             }.invokeOnCompletion {
                 runOnUiThread {
+                    if (loggingOut || isFinishing || isDestroyed) return@runOnUiThread
                     reloadCurrentTab()
                     hideLoading()
                 }
@@ -1166,7 +1183,6 @@ class HomeActivity : AppCompatActivity() {
         showLoading()
         lifecycleScope.launch {
             val sessionId = restoreSessionId() ?: return@launch
-            sessionIdForOtherClass = sessionId
             reloadWithSession(sessionId)
         }
     }
@@ -1181,8 +1197,10 @@ class HomeActivity : AppCompatActivity() {
                 launch { getTimetableData(sessionId) }
             }.invokeOnCompletion {
                 runOnUiThread {
+                    if (loggingOut || isFinishing || isDestroyed) return@runOnUiThread
                     initWebView()
                     webView.postDelayed({
+                        if (loggingOut || isFinishing || isDestroyed) return@postDelayed
                         webView.reload()
                         hideLoading()
                     }, 100)
@@ -1262,7 +1280,7 @@ class HomeActivity : AppCompatActivity() {
                 appDependencies.academicWidgets.recordTimetable(selectedTerm, result.entriesBySubject.values.flatten())
             }
             TimetableResult.SessionExpired -> if (reportSessionExpiry) {
-                withContext(Dispatchers.Main) { showSessionExpiredDialog() }
+                withContext(Dispatchers.Main) { checkHomeExpiry(sessionId) }
             }
             else -> Unit
         }
@@ -1309,7 +1327,7 @@ class HomeActivity : AppCompatActivity() {
                         "QR출석이 지원되지 않는 강의입니다.",
                         Toast.LENGTH_SHORT,
                     ).show()
-                    QrPreparationResult.SessionExpired -> showSessionExpiredDialog()
+                    QrPreparationResult.SessionExpired -> checkHomeExpiry(sessionId)
                     else -> Toast.makeText(
                         this@HomeActivity,
                         "출석 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.",
@@ -1343,12 +1361,12 @@ class HomeActivity : AppCompatActivity() {
                 savedValue = null,
                 allowFallback = false,
             )
-            if (isFinishing || isDestroyed) return@launch
+            if (loggingOut || isFinishing || isDestroyed) return@launch
             when (result) {
                 is AcademicTermsResult.Selected -> callback(result.availableTerms)
                 AcademicTermsResult.SessionExpired -> {
                     loadingDialog.dismiss()
-                    showSessionExpiredDialog()
+                    checkHomeExpiry(sessionId, initial = onFailure != null)
                 }
                 else -> {
                     loadingDialog.dismiss()
@@ -1399,7 +1417,7 @@ class HomeActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             launch {
-                idCardQR = fetchIdCardQRFromWebView()
+                idCardQR = kotlinx.coroutines.withTimeoutOrNull(15_000L) { fetchIdCardQRFromWebView() }.orEmpty()
                 notifyWebView()
             }
 
@@ -1407,7 +1425,7 @@ class HomeActivity : AppCompatActivity() {
                 libraryQR = try {
                     fetchLibraryQRCodeValue()
                 } catch (e: Exception) {
-                    Log.e("HomeActivity", "fetchLibraryQRCodeValue error: ${e.message}")
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     ""
                 }
                 notifyWebView()
@@ -1420,14 +1438,14 @@ class HomeActivity : AppCompatActivity() {
         val disposed = AtomicBoolean(false)
         fun disposeBackgroundWebView() {
             if (disposed.compareAndSet(false, true)) {
-                bgWebView.post { bgWebView.destroyOwnedWebView() }
+                android.os.Handler(android.os.Looper.getMainLooper()).post { bgWebView.destroyOwnedWebView() }
             }
         }
-        bgWebView.settings.javaScriptEnabled = true
+        bgWebView.configureAppWebView()
 
         bgWebView.webViewClient = object : WebViewClient() {
-            private var isFinished = false
-            private var requestStarted = false
+            private val isFinished = AtomicBoolean()
+            private val requestStarted = AtomicBoolean()
 
             override fun shouldInterceptRequest(
                 view: WebView?,
@@ -1435,22 +1453,25 @@ class HomeActivity : AppCompatActivity() {
             ): android.webkit.WebResourceResponse? {
                 val url = request?.url?.toString() ?: ""
                 if (
-                    !requestStarted &&
-                    url.contains("myidv2_main.php") &&
-                    url.contains("menu=qid")
+                    url.isTrustedKlasContentUrl() && url.contains("myidv2_main.php") &&
+                    url.contains("menu=qid") && requestStarted.compareAndSet(false, true)
                 ) {
-                    requestStarted = true
                     val cookies = android.webkit.CookieManager.getInstance().getCookie(url)
                     if (cookies.isNullOrBlank()) {
                         finishWith("")
                     } else {
-                        lifecycleScope.launch {
-                            val result = appDependencies.idCardQrRepository.fetch(
-                                IdCardQrRequest(url, SecretValue.of(cookies)),
-                            )
-                            finishWith(
-                                (result as? IdCardQrResult.Success)?.value.orEmpty(),
-                            )
+                        kotlinx.coroutines.CoroutineScope(continuation.context).launch {
+                            val value = try {
+                                val result = appDependencies.idCardQrRepository.fetch(
+                                    IdCardQrRequest(url, SecretValue.of(cookies)),
+                                )
+                                (result as? IdCardQrResult.Success)?.value.orEmpty()
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            finishWith(value)
                         }
                     }
                 }
@@ -1468,8 +1489,7 @@ class HomeActivity : AppCompatActivity() {
             }
 
             private fun finishWith(value: String) {
-                if (!isFinished) {
-                    isFinished = true
+                if (isFinished.compareAndSet(false, true)) {
                     if (continuation.isActive) {
                         continuation.resume(value)
                     }
@@ -1512,60 +1532,107 @@ class HomeActivity : AppCompatActivity() {
         Toast.makeText(this, "인증에 실패했습니다.", Toast.LENGTH_SHORT).show()
     }
 
+    private val loggingOut get() = homeSession.closed
+
+    private fun returnToLogin() {
+        startActivity(Intent(this, LoginActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        })
+        finish()
+    }
+
     fun logout() {
         val builder = MaterialAlertDialogBuilder(this)
         builder.setTitle("로그아웃")
             .setMessage("정말 로그아웃할까요?")
             .setPositiveButton("확인") { _, _ ->
+                if (loggingOut) return@setPositiveButton
+                homeSession.close()
                 ++feedInjectionVersion
                 feedRefreshJob?.cancel()
-                if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
-                    appPreferences.edit().clear().commit()
-                    com.icecream.kwklasplus.core.demo.DemoSession.end()
-                    finish()
-                    startActivity(Intent(this, LoginActivity::class.java))
-                    return@setPositiveButton
-                }
+                VideoPlayerActivity.closeForLogout()
+                bridgeMessageAdapter?.dispose()
+                bridgeMessageAdapter = null
                 ++deadlineRequestVersion
                 searchSnapshot = null
                 isSearchOverlayOpen = false
-                webView.executeWebScript(NativeHomeTabScripts.resetSearch())
                 lifecycleScope.launch {
-                    com.icecream.kwklasplus.core.search.SearchAgentHandoff.clear()
-                    runCatching { appDependencies.reminders.logout() }
-                    appDependencies.sessionKeepAlive.onSessionCleared()
-                    appDependencies.sessionCoordinator.expire()
-                    runCatching {
-                        appDependencies.secureStore.remove(SecureKey.ENCRYPTED_KLAS_PASSWORD)
+                    try {
+                        if (::webView.isInitialized && webView.url?.isTrustedAppWebUrl() == true) {
+                            webView.executeWebScript(NativeHomeTabScripts.resetSearch())
+                            kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                                suspendCancellableCoroutine<Unit> { continuation ->
+                                    webView.evaluateJavascript(LegacyWebScripts.clearSessionStorage().reveal()) {
+                                        if (continuation.isActive) continuation.resume(Unit)
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        withContext(kotlinx.coroutines.NonCancellable) {
+                            com.icecream.kwklasplus.core.search.SearchAgentHandoff.clear()
+                            if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                                withContext(Dispatchers.IO) { runCatching { appPreferences.edit().clear().commit() } }
+                                com.icecream.kwklasplus.core.demo.DemoSession.end()
+                            } else {
+                                runCatching { appDependencies.reminders.logout() }
+                                runCatching { appDependencies.sessionKeepAlive.onSessionCleared() }
+                                runCatching { appDependencies.sessionCoordinator.expire() }
+                                runCatching { appDependencies.credentialStore.clear() }
+                                for (key in listOf(SecureKey.LIBRARY_PASSWORD, SecureKey.LIBRARY_SECRET, SecureKey.LIBRARY_AUTH_KEY)) {
+                                    runCatching { appDependencies.secureStore.remove(key) }
+                                }
+                                withContext(Dispatchers.IO) {
+                                    runCatching { appPreferences.edit().clear().commit() }
+                                    runCatching { encryptedPreferences.edit().remove(AppPrefs.KW_PASSWORD).remove(AppPrefs.LIBRARY_PASSWORD).commit() }
+                                    runCatching { libraryEncryptedCachePreferences.edit().clear().commit() }
+                                    runCatching { libraryQrCachePreferences.edit().clear().commit() }
+                                }
+                                runCatching { appDependencies.academicWidgets.clear() }
+                            }
+                        }
                     }
-                    withContext(Dispatchers.IO) {
-                        appPreferences.edit().clear().apply()
-                        encryptedPreferences.edit().remove(AppPrefs.KW_PASSWORD).apply()
-                        libraryQrCachePreferences.edit().clear().apply()
-                    }
-                    appDependencies.academicWidgets.clear()
-                    finish()
-                    startActivity(Intent(this@HomeActivity, LoginActivity::class.java))
+                    if (!isFinishing && !isDestroyed) returnToLogin()
                 }
             }
             .setNegativeButton("취소") { _, _ -> }
         builder.show()
     }
 
-    private fun showSessionExpiredDialog() {
-        val builder = MaterialAlertDialogBuilder(this)
-        builder.setTitle("인증 오류")
-            .setMessage("로그인 후 일정 시간이 지나 세션이 만료되었어요. 앱을 재시작하면 정상적으로 정보가 표시될 거예요.")
-            .setPositiveButton(
-                "종료"
-            ) { _, _ ->
-                lifecycleScope.launch {
+    private var expiryDialog: androidx.appcompat.app.AlertDialog? = null
+
+    private fun checkHomeExpiry(sessionId: String?, initial: Boolean = false, confirmed: Boolean = false) {
+        lifecycleScope.launch {
+            if (loggingOut || isFinishing || isDestroyed) return@launch
+            val result = appDependencies.sessionCoordinator.resolveHomeExpiry(
+                sessionId?.let { SecretValue.of(it) }, confirmed,
+            )
+            if (loggingOut || isFinishing || isDestroyed) return@launch
+            when (result) {
+                is SessionResult.Active -> {
+                    expiryDialog?.dismiss()
+                    homeSession.accept(result)
+                    if (initial) initSubjectList(homeSession.token)
+                    else if (currentTab.isNotEmpty()) reloadDataWithSession(homeSession.token)
+                    else getTimetableData(homeSession.token)
+                }
+                is SessionResult.Failed -> {
+                    hideLoading()
+                    Toast.makeText(this@HomeActivity, "세션을 확인하지 못했습니다.", Toast.LENGTH_SHORT).show()
+                }
+                SessionResult.Missing, SessionResult.Expired -> if (confirmed) {
+                    homeSession.close()
                     appDependencies.sessionKeepAlive.onSessionCleared()
-                    appDependencies.sessionCoordinator.expire()
                     finish()
+                } else if (expiryDialog?.isShowing != true) {
+                    expiryDialog = MaterialAlertDialogBuilder(this@HomeActivity)
+                        .setTitle("인증 오류")
+                        .setMessage("로그인 후 일정 시간이 지나 세션이 만료되었어요. 앱을 재시작하면 정상적으로 정보가 표시될 거예요.")
+                        .setPositiveButton("종료") { _, _ -> checkHomeExpiry(sessionId, initial, confirmed = true) }
+                        .show()
                 }
             }
-        builder.show()
+        }
     }
 
     fun showDatePicker(calendar: Calendar, isStart: Boolean) {
@@ -1597,7 +1664,7 @@ class HomeActivity : AppCompatActivity() {
             calendar.set(Calendar.MINUTE, timePicker.minute)
 
             val selectedDateTime =
-                SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault()).format(calendar.time)
+                SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).format(calendar.time)
             webView.executeWebScript(
                 LegacyWebScripts.call(
                     LegacyWebCallback.SET_DATE_TIME,
@@ -1685,6 +1752,13 @@ class HomeBridgeDelegate(private val homeActivity: HomeActivity) {
 
     fun openLibraryQRSettingsModal() {
         homeActivity.runOnUiThread {
+            if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
+                homeActivity.openLibraryQRModal()
+                return@runOnUiThread
+            }
+            if (homeActivity.isFinishing || homeActivity.isDestroyed || homeActivity.supportFragmentManager.isStateSaved) {
+                return@runOnUiThread
+            }
             val settingsModal = com.icecream.kwklasplus.modal.LibraryQRSettingsBottomSheetDialog()
             settingsModal.setOnSaveCompleteListener {
                 homeActivity.requestIdCardQRValue()
@@ -1710,8 +1784,9 @@ class HomeBridgeDelegate(private val homeActivity: HomeActivity) {
         val calendar = Calendar.getInstance()
 
         if (!currentDateTime.isNullOrEmpty()) {
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault())
-            dateFormat.parse(currentDateTime)?.let {
+            val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+            dateFormat.isLenient = false
+            runCatching { dateFormat.parse(currentDateTime) }.getOrNull()?.let {
                 calendar.time = it
             }
         }

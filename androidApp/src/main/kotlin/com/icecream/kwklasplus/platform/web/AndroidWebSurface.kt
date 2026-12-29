@@ -3,7 +3,10 @@ package com.icecream.kwklasplus.platform.web
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.icecream.kwklasplus.isTrustedAppWebUrl
+import com.icecream.kwklasplus.isTrustedKlasContentUrl
+import com.icecream.kwklasplus.core.platform.ExternalNavigationPolicy
+import com.icecream.kwklasplus.core.platform.openValidatedExternalDestination
 import com.icecream.kwklasplus.core.web.WebFailureCategory
 import com.icecream.kwklasplus.core.web.WebLoadState
 import com.icecream.kwklasplus.core.web.WebScript
@@ -102,7 +105,19 @@ class AndroidWebSurface(
 
 open class AndroidWebSurfaceClient(
     private val surface: AndroidWebSurface,
+    private val allowSchoolContent: Boolean = false,
+    allowMessagingAndMaps: Boolean = false,
 ) : DemoWebViewClient() {
+    private val externalPolicy = ExternalNavigationPolicy(allowAndroidLinks = allowMessagingAndMaps)
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val url = request.url.toString()
+        if (!request.isForMainFrame) return request.url.scheme?.lowercase() in setOf("file", "content", "intent", "sms", "geo")
+        if (url == "about:blank" || url.isTrustedAppWebUrl() || allowSchoolContent && url.isTrustedKlasContentUrl()) return false
+        if (request.hasGesture()) view.context.openValidatedExternalDestination(url, externalPolicy)
+        return true
+    }
+
     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
         super.onPageStarted(view, url, favicon)
         view?.let(AndroidBridgeMessageAdapter::resetForNavigation)

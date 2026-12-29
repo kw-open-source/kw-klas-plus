@@ -43,20 +43,24 @@ enum IosDownloadFileStore {
     }
 
     static func isStoredFile(_ url: URL) -> Bool {
-        url.isFileURL && url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path)
+        url.isFileURL && url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root.resolvingSymlinksInPath().standardizedFileURL.path + "/")
     }
 }
 
 extension HTTPCookie {
     func klas_matches(_ url: URL) -> Bool {
+        if let expiresDate, expiresDate <= Date() { return false }
         guard let host = url.host?.lowercased() else { return false }
-        let cookieDomain = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        let hostMatches = host == cookieDomain || host.hasSuffix(".\(cookieDomain)")
+        let rawDomain = domain.lowercased()
+        let cookieDomain = rawDomain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let hostMatches = rawDomain.hasPrefix(".")
+            ? (host == cookieDomain || host.hasSuffix(".\(cookieDomain)"))
+            : (host == cookieDomain)
         guard hostMatches else { return false }
         if isSecure && url.scheme?.lowercased() != "https" { return false }
         let cookiePath = path.isEmpty ? "/" : path
         let urlPath = url.path.isEmpty ? "/" : url.path
-        return urlPath.hasPrefix(cookiePath)
+        return urlPath == cookiePath || urlPath.hasPrefix(cookiePath.hasSuffix("/") ? cookiePath : cookiePath + "/")
     }
 }
 
@@ -66,9 +70,11 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
 
     private let policy = FileTransferPolicy.companion.create()
     private let cookies: DownloadCookieProviding
+    var cookieStore: WKHTTPCookieStore? { (cookies as? WKWebsiteCookieProvider)?.store }
     private let injectedSession: URLSession?
     private let stateLock = NSLock()
     private var downloadInProgress = false
+    private var cancelled = false
     private var session: URLSession?
     private var fileName = "download"
     private var destinationURL: URL?
@@ -84,6 +90,7 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
         super.init()
     }
 
+    @MainActor
     func download(request: FileTransferRequest) async -> PlatformActionResult {
         let validated = policy.validate(request: request)
         guard let accepted = validated as? FileTransferValidationAccepted else {
@@ -95,6 +102,7 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
         guard beginDownload() else {
             return PlatformActionResultFailed(reason: "download_already_in_progress")
         }
+        cancelled = false
         defer { endDownload() }
         fileName = DownloadMetadata.shared.resolvedFileName(request: accepted.request)
         destinationURL = IosDownloadFileStore.makeDestination(fileName: fileName)
@@ -102,6 +110,11 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
             return PlatformActionResultFailed(reason: "download_enqueue_failed")
         }
         let cookieHeader = await cookies.cookieHeader(for: url)
+        if cancelled || Task.isCancelled {
+            try? FileManager.default.removeItem(at: destinationURL.deletingLastPathComponent())
+            self.destinationURL = nil
+            return PlatformActionResultCancelled()
+        }
         guard let urlRequest = Self.makeURLRequest(request: accepted.request, cookieHeader: cookieHeader) else {
             return PlatformActionResultFailed(reason: "invalid_download_request")
         }
@@ -124,9 +137,37 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
     }
 
     func cancel() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.cancel() }
+            return
+        }
+        cancelled = true
         downloadTask?.cancel()
         downloadTask = nil
         finish(PlatformActionResultCancelled())
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard task === downloadTask, let original = task.originalRequest?.url, let next = request.url,
+              next.scheme?.lowercased() == "https", original.scheme?.lowercased() == "https",
+              original.host?.lowercased() == next.host?.lowercased(),
+              (original.port ?? 443) == (next.port ?? 443),
+              next.user == nil, next.password == nil else {
+            completionHandler(nil)
+            return
+        }
+        var redirected = request
+        redirected.httpShouldHandleCookies = false
+        redirected.setValue(nil, forHTTPHeaderField: "Cookie")
+        Task { @MainActor in
+            let header = await cookies.cookieHeader(for: next)
+            redirected.setValue(header, forHTTPHeaderField: "Cookie")
+            completionHandler(task === downloadTask ? redirected : nil)
+        }
     }
 
     func urlSession(
@@ -136,7 +177,7 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
-        guard totalBytesExpectedToWrite > 0 else { return }
+        guard downloadTask === self.downloadTask, totalBytesExpectedToWrite > 0 else { return }
         let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
         onProgress?(fileName, fraction)
     }
@@ -146,7 +187,10 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
-        guard let destinationURL else {
+        guard downloadTask === self.downloadTask else { return }
+        guard let response = downloadTask.response as? HTTPURLResponse,
+              (200..<300).contains(response.statusCode),
+              let destinationURL else {
             finish(PlatformActionResultFailed(reason: "download_enqueue_failed"))
             return
         }
@@ -163,7 +207,11 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error else { return }
+        guard task === downloadTask else { return }
+        guard let error else {
+            finish(PlatformActionResultFailed(reason: "download_enqueue_failed"))
+            return
+        }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             finish(PlatformActionResultCancelled())
@@ -205,6 +253,7 @@ class IosFileTransfer: NSObject, URLSessionDownloadDelegate {
     static func makeURLRequest(request: FileTransferRequest, cookieHeader: String?) -> URLRequest? {
         guard let url = URL(string: request.url) else { return nil }
         var urlRequest = URLRequest(url: url)
+        urlRequest.httpShouldHandleCookies = false
         if let cookieHeader, !cookieHeader.isEmpty {
             urlRequest.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }

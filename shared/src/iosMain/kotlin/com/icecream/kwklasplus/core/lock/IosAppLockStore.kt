@@ -13,7 +13,9 @@ class IosAppLockStore(
 
     fun isBiometricEnabled(): Boolean = defaults.boolForKey(BIOMETRIC_KEY)
 
-    fun hasPassword(): Boolean = secretStore.readHash() != null
+    fun passwordState(): IosPinState = secretStore.passwordState()
+
+    fun hasPassword(): Boolean = passwordState() == IosPinState.PRESENT
 
     fun verifyPassword(input: String): Boolean {
         val savedHash = secretStore.readHash() ?: return false
@@ -22,20 +24,36 @@ class IosAppLockStore(
     }
 
     fun savePassword(password: String) {
-        val salt = codec.generateSalt()
-        val hash = codec.hash(password, salt)
-        secretStore.write(hash, salt)
+        trySavePassword(password)
+    }
+
+    fun tryCreatePassword(password: String): Boolean = !isEnabled() && save(password, onlyIfAbsent = true)
+
+    fun trySavePassword(password: String): Boolean = save(password, onlyIfAbsent = false)
+
+    private fun save(password: String, onlyIfAbsent: Boolean): Boolean {
+        val generated = runCatching {
+            val salt = codec.generateSalt()
+            codec.hash(password, salt) to salt
+        }.getOrNull() ?: return false
+        return secretStore.write(generated.first, generated.second, onlyIfAbsent)
     }
 
     fun setEnabled(enabled: Boolean) {
-        defaults.setBool(enabled, ENABLED_KEY)
-        defaults.synchronize()
+        trySetEnabled(enabled)
+    }
+
+    fun trySetEnabled(enabled: Boolean): Boolean {
         if (!enabled) {
-            secretStore.clear()
+            if (!secretStore.clear()) return false
+            defaults.setBool(false, ENABLED_KEY)
             defaults.setBool(false, BIOMETRIC_KEY)
-            defaults.synchronize()
             isUnlocked = false
+            return !isEnabled() && !isBiometricEnabled()
         }
+        if (!hasPassword()) return false
+        defaults.setBool(true, ENABLED_KEY)
+        return isEnabled()
     }
 
     fun setBiometricEnabled(enabled: Boolean) {

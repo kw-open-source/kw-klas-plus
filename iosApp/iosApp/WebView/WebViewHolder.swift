@@ -35,6 +35,8 @@ final class WebViewHolder: NSObject, ObservableObject {
     private let navigator: IosExternalNavigator
     private let filePicker: IosFilePicker
     private let fileTransfer: IosFileTransfer
+    private let dataStore: WKWebsiteDataStore
+    var downloadCookieStore: WKHTTPCookieStore? { fileTransfer.cookieStore }
     private let allowsInAppWeb: Bool
     private let allowsVideoContentHosts: Bool
     private var activeDownloadTask: Task<Void, Never>?
@@ -67,21 +69,23 @@ final class WebViewHolder: NSObject, ObservableObject {
     init(
         navigator: IosExternalNavigator = IosExternalNavigator.companion.system(),
         filePicker: IosFilePicker = IosFilePicker(),
-        fileTransfer: IosFileTransfer = IosFileTransfer(),
+        fileTransfer: IosFileTransfer? = nil,
         allowsInAppWeb: Bool = false,
         allowsVideoContentHosts: Bool = false
     ) {
         self.navigator = navigator
         self.filePicker = filePicker
-        self.fileTransfer = fileTransfer
+        let store = DemoSession.shared.active ? WKWebsiteDataStore.nonPersistent() : Self.websiteDataStore
+        self.dataStore = store
+        self.fileTransfer = fileTransfer ?? IosFileTransfer(cookies: WKWebsiteCookieProvider(store: store.httpCookieStore))
         self.allowsInAppWeb = allowsInAppWeb
         self.allowsVideoContentHosts = allowsVideoContentHosts
         super.init()
         webSheetDimmingObserver.owner = self
-        fileTransfer.onProgress = { [weak self] fileName, fraction in
+        self.fileTransfer.onProgress = { [weak self] fileName, fraction in
             self?.downloadProgress = DownloadProgressState(fileName: fileName, fraction: fraction)
         }
-        fileTransfer.onCompletedFile = { [weak self] url in
+        self.fileTransfer.onCompletedFile = { [weak self] url in
             self?.handleCompletedFile(url)
         }
     }
@@ -92,7 +96,7 @@ final class WebViewHolder: NSObject, ObservableObject {
         }
         precondition(!isDisposed, "disposed WebViewHolder는 WKWebView를 다시 생성하지 않는다")
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = DemoSession.shared.active ? .nonPersistent() : Self.websiteDataStore
+        configuration.websiteDataStore = dataStore
         if DemoSession.shared.active {
             if let rules = Self.demoRules { configuration.userContentController.add(rules) }
             configuration.userContentController.addUserScript(WKUserScript(
@@ -239,6 +243,10 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     func presentJavaScriptAlert(message: String, completion: @escaping () -> Void) {
+        guard !isDisposed else {
+            completion()
+            return
+        }
         if DemoSession.shared.active && message == "데모 모드에서는 학교 페이지를 사용할 수 없어요." {
             completion()
             Task { @MainActor in ToastBanner.show(message) }
@@ -260,6 +268,10 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     func presentJavaScriptConfirm(message: String, completion: @escaping (Bool) -> Void) {
+        guard !isDisposed else {
+            completion(false)
+            return
+        }
         if autoDismissJavaScriptConfirms {
             completion(true)
             return
@@ -356,6 +368,7 @@ final class WebViewHolder: NSObject, ObservableObject {
         onJavaScriptAlertReceived = nil
         onWebContentProcessDidTerminate = nil
         onNavigationStateChange = nil
+        onWindowCloseRequested = nil
         bridgeAdapter?.dispose()
         bridgeAdapter = nil
         cancelDownload()
@@ -379,13 +392,17 @@ final class WebViewHolder: NSObject, ObservableObject {
         navigationState = WebNavigationState(loadPhase: .disposed)
     }
 
-    func handleDecidePolicy(urlString: String, isMainFrame: Bool) -> Bool {
+    func handleDecidePolicy(urlString: String, isMainFrame: Bool, isUserInitiated: Bool = true) -> Bool {
         guard !isDisposed else { return false }
         if DemoSession.shared.active && DemoWebScripts.shared.isSchoolUrl(url: urlString) {
             if isMainFrame { javaScriptAlertMessage = "데모 모드에서는 학교 페이지를 사용할 수 없어요." }
             return false
         }
-        guard isMainFrame else { return true }
+        guard isMainFrame else {
+            if urlString == "about:blank" || trustedOrigins.isTrustedUrl(url: urlString) { return true }
+            let scheme = URL(string: urlString)?.scheme?.lowercased()
+            return scheme == "https"
+        }
         if let url = URL(string: urlString), IosDownloadFileStore.isStoredFile(url) {
             return true
         }
@@ -400,22 +417,24 @@ final class WebViewHolder: NSObject, ObservableObject {
             return true
         }
 
-        openExternal(urlString)
+        if isUserInitiated {
+            openExternal(urlString)
+        }
         return false
     }
 
-    func handleCreateWindow(urlString: String?) {
+    func handleCreateWindow(urlString: String?, isUserInitiated: Bool = true) {
         guard let urlString, !urlString.isEmpty, let url = URL(string: urlString) else { return }
-        handleCreateWindow(request: URLRequest(url: url))
+        handleCreateWindow(request: URLRequest(url: url), isUserInitiated: isUserInitiated)
     }
 
-    func handleCreateWindow(request: URLRequest) {
+    func handleCreateWindow(request: URLRequest, isUserInitiated: Bool = true) {
         guard !isDisposed else { return }
         let urlString = request.url?.absoluteString ?? ""
         guard !urlString.isEmpty, urlString != "about:blank" else { return }
         if trustedOrigins.isTrustedUrl(url: urlString) || isAllowedInAppWeb(urlString) || isAllowedVideoContent(urlString) {
             loadRequest(request)
-        } else {
+        } else if isUserInitiated {
             openExternal(urlString)
         }
     }
@@ -482,6 +501,7 @@ final class WebViewHolder: NSObject, ObservableObject {
         }
 
         // PDF는 공유 시트로 보내지 않는다. attachment/octet-stream은 받아서 웹뷰에 연다.
+        guard isMainFrame else { return .allow }
         if looksLikePdf(response) {
             let request = makeDownloadRequest(response)
             let accepted = fileTransferPolicy.validate(request: request) is FileTransferValidationAccepted
@@ -638,6 +658,10 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     private func handleCompletedFile(_ url: URL) {
+        guard !isDisposed else {
+            Self.removeDownloadDirectory(for: url)
+            return
+        }
         if url.pathExtension.lowercased() == "pdf" {
             openLocalPdf(url)
             return
@@ -646,6 +670,10 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     private func openLocalPdf(_ url: URL) {
+        guard !isDisposed else {
+            Self.removeDownloadDirectory(for: url)
+            return
+        }
         if let previous = shareableFileURL, previous != url {
             Self.removeDownloadDirectory(for: previous)
         }
@@ -661,7 +689,11 @@ final class WebViewHolder: NSObject, ObservableObject {
         }
     }
 
-    fileprivate func handleOpenPanel(allowMultiple: Bool, completionHandler: @escaping ([URL]?) -> Void) {
+    func handleOpenPanel(allowMultiple: Bool, completionHandler: @escaping ([URL]?) -> Void) {
+        guard !isDisposed else {
+            completionHandler(nil)
+            return
+        }
         filePicker.pickForWeb(
             allowMultiple: allowMultiple,
             from: _webView?.klas_presentingViewController,
@@ -710,6 +742,12 @@ final class WebViewHolder: NSObject, ObservableObject {
     }
 
     private func presentShareSheet(url: URL, deleteWhenDone: Bool) {
+        guard !isDisposed else {
+            if deleteWhenDone {
+                Self.removeDownloadDirectory(for: url)
+            }
+            return
+        }
         guard FileManager.default.fileExists(atPath: url.path) else {
             if deleteWhenDone {
                 Self.removeDownloadDirectory(for: url)
@@ -719,11 +757,23 @@ final class WebViewHolder: NSObject, ObservableObject {
         }
         // 진행 overlay가 내려간 다음 런루프에서 올려야 iPhone에서 sheet가 가려지지 않는다.
         DispatchQueue.main.async { [weak self] in
-            self?.presentActivityController(for: url, deleteWhenDone: deleteWhenDone)
+            guard let self, !self.isDisposed else {
+                if deleteWhenDone {
+                    Self.removeDownloadDirectory(for: url)
+                }
+                return
+            }
+            self.presentActivityController(for: url, deleteWhenDone: deleteWhenDone)
         }
     }
 
     private func presentActivityController(for url: URL, deleteWhenDone: Bool) {
+        guard !isDisposed else {
+            if deleteWhenDone {
+                Self.removeDownloadDirectory(for: url)
+            }
+            return
+        }
         let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         if deleteWhenDone {
             activity.completionWithItemsHandler = { _, _, _, _ in
@@ -779,7 +829,11 @@ private final class NavigationRelay: NSObject, WKNavigationDelegate {
     ) {
         let urlString = navigationAction.request.url?.absoluteString ?? ""
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
-        let allow = owner?.handleDecidePolicy(urlString: urlString, isMainFrame: isMainFrame) ?? false
+        let allow = owner?.handleDecidePolicy(
+            urlString: urlString,
+            isMainFrame: isMainFrame,
+            isUserInitiated: navigationAction.navigationType == .linkActivated
+        ) ?? false
         decisionHandler(allow ? .allow : .cancel, preferences)
     }
 
@@ -825,7 +879,7 @@ private final class NavigationRelay: NSObject, WKNavigationDelegate {
     }
 }
 
-private final class UIRelay: NSObject, WKUIDelegate {
+final class UIRelay: NSObject, WKUIDelegate {
     weak var owner: WebViewHolder?
 
     init(owner: WebViewHolder) {
@@ -838,7 +892,10 @@ private final class UIRelay: NSObject, WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        owner?.handleCreateWindow(request: navigationAction.request)
+        owner?.handleCreateWindow(
+            request: navigationAction.request,
+            isUserInitiated: navigationAction.navigationType == .linkActivated
+        )
         return nil
     }
 
@@ -848,7 +905,12 @@ private final class UIRelay: NSObject, WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping () -> Void
     ) {
-        owner?.presentJavaScriptAlert(message: message, completion: completionHandler)
+        alert(message, completionHandler)
+    }
+
+    func alert(_ message: String, _ completionHandler: @escaping () -> Void) {
+        guard let owner else { completionHandler(); return }
+        owner.presentJavaScriptAlert(message: message, completion: completionHandler)
     }
 
     func webView(
@@ -857,7 +919,12 @@ private final class UIRelay: NSObject, WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (Bool) -> Void
     ) {
-        owner?.presentJavaScriptConfirm(message: message, completion: completionHandler)
+        confirm(message, completionHandler)
+    }
+
+    func confirm(_ message: String, _ completionHandler: @escaping (Bool) -> Void) {
+        guard let owner else { completionHandler(false); return }
+        owner.presentJavaScriptConfirm(message: message, completion: completionHandler)
     }
 
     func webViewDidClose(_ webView: WKWebView) {
@@ -871,7 +938,12 @@ private final class UIRelay: NSObject, WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping ([URL]?) -> Void
     ) {
-        owner?.handleOpenPanel(allowMultiple: parameters.allowsMultipleSelection, completionHandler: completionHandler)
+        openPanel(parameters.allowsMultipleSelection, completionHandler)
+    }
+
+    func openPanel(_ multiple: Bool, _ completionHandler: @escaping ([URL]?) -> Void) {
+        guard let owner else { completionHandler(nil); return }
+        owner.handleOpenPanel(allowMultiple: multiple, completionHandler: completionHandler)
     }
 }
 

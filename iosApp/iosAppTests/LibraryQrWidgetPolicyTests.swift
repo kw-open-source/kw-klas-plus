@@ -123,6 +123,12 @@ final class LibraryQrWidgetPolicyTests: XCTestCase {
         let handled = controller.handleOpenURL(LibraryQrWidgetFixtures.deepLinkQr)
         XCTAssertTrue(handled)
         XCTAssertEqual(controller.presentedSheet, .settings)
+        controller.settingsState = LibraryQrSettingsUiState(studentNumber: "123", password: "fixture", phone: "010")
+        controller.handleScenePhase(.background)
+        XCTAssertNil(controller.presentedSheet)
+        XCTAssertTrue(controller.settingsState.password.isEmpty)
+        XCTAssertTrue(controller.settingsState.studentNumber.isEmpty)
+        XCTAssertTrue(controller.settingsState.phone.isEmpty)
     }
 
     @MainActor
@@ -198,6 +204,9 @@ final class LibraryQrWidgetPolicyTests: XCTestCase {
         let handled = controller.handleOpenURL(LibraryQrWidgetFixtures.deepLinkQr)
         XCTAssertTrue(handled)
         XCTAssertNil(controller.presentedSheet)
+        controller.presentSettingsFromQr()
+        XCTAssertNil(controller.presentedSheet)
+        XCTAssertNil(lockController.mode)
     }
 
     @MainActor
@@ -382,6 +391,8 @@ final class LibraryQrWidgetPolicyTests: XCTestCase {
         XCTAssertTrue(controller.qrState.isError)
 
         controller.presentSettingsFromQrError()
+        XCTAssertNil(lockController.mode)
+        controller.onSheetDismissed()
         XCTAssertEqual(lockController.mode, .unlock)
         XCTAssertNil(controller.presentedSheet)
         XCTAssertFalse(controller.isQrBypassActive)
@@ -562,5 +573,43 @@ final class LibraryQrWidgetPolicyTests: XCTestCase {
         defer { observation.cancel() }
         controller.saveSettings()
         await fulfillment(of: [dismissed], timeout: 5)
+    }
+
+    @MainActor
+    func testBackgroundDuringPendingSettingsUnlockClearsQrBypassAndLocks() async {
+        let suite = "com.icecream.kwklasplus.test.libraryqr.bgunlock.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keychain = IosKeychainSecureStore(service: suite)
+        let authRuntime = IosAuthRuntime.companion.createForTests(defaults: defaults, secureStore: keychain)
+        let lockController = AppLockController(store: authRuntime.dependencies.appLockStore)
+        lockController.store.savePassword(password: "123456")
+        lockController.store.setEnabled(enabled: true)
+        lockController.store.isUnlocked = false
+        await withCheckedContinuation { continuation in
+            authRuntime.dependencies.libraryService.saveCredentials(
+                studentNumber: "2026000001",
+                phoneNumber: "01012345678",
+                password: "password",
+                onResult: { saved in
+                    XCTAssertTrue(saved.boolValue)
+                    continuation.resume()
+                }
+            )
+        }
+        let controller = LibraryQrController(
+            service: authRuntime.dependencies.libraryService,
+            appLock: lockController,
+            isSessionAuthenticated: { true }
+        )
+
+        XCTAssertTrue(controller.handleOpenURL(LibraryQrWidgetFixtures.deepLinkQr))
+        XCTAssertTrue(controller.isQrBypassActive)
+        controller.presentSettingsFromQr()
+        XCTAssertTrue(controller.isQrBypassActive)
+        controller.handleScenePhase(.background)
+
+        XCTAssertFalse(controller.isQrBypassActive)
+        XCTAssertFalse(lockController.isLibraryQrExempt)
     }
 }

@@ -97,7 +97,7 @@
             android:value="https://19c58b75c900974d23ce97ab67230e1f@o4508145411031040.ingest.us.sentry.io/4508145449304064" />
         <meta-data
             android:name="io.sentry.traces.user-interaction.enable"
-            android:value="true" />
+            android:value="false" />
         <meta-data
             android:name="io.sentry.attach-screenshot"
             android:value="false" />
@@ -182,7 +182,10 @@
             <meta-data android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
-        <activity android:name=".LaunchGateActivity" android:exported="false" />
+        <activity android:name=".LaunchGateActivity"
+            android:launchMode="singleTop"
+            android:exported="false" />
+        <activity android:name=".notification.NoticeOpenActivity" android:exported="false" />
         <activity android:name=".notification.PublicNoticeActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation"
             android:exported="false" />

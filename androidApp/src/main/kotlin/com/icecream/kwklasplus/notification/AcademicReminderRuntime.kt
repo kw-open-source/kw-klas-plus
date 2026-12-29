@@ -22,7 +22,7 @@ class AcademicReminderRuntime(private val context: Context) {
     },SessionRefreshingReminderSource(context.appDependencies.reminderSource) {
         val dependencies=context.appDependencies
         dependencies.reminderSessionRecovery.recover({ dependencies.credentialStore.load() },
-            com.icecream.kwklasplus.core.network.KlasUserAgent.fromPlatform("KLAS+ Android reminders"))
+            dependencies.klasUserAgent)
     },Clock(System::currentTimeMillis),ReminderDeliveryGate {
         !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     })

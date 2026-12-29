@@ -6,6 +6,7 @@ import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.icecream.kwklasplus.notification.PublicNoticeActivity
@@ -18,7 +19,7 @@ class PublicNoticeTest {
     private val app = instrumentation.targetContext.applicationContext as MainApplication
     private val url = "https://www.kw.ac.kr/ko/life/notice.jsp"
 
-    private fun push() = Intent(app, MainActivity::class.java).apply {
+    private fun push() = Intent(app, com.icecream.kwklasplus.notification.NoticeOpenActivity::class.java).apply {
         putExtra("google.message_id", "fixture")
         putExtra("v", "1")
         putExtra("title", "공지")
@@ -58,6 +59,90 @@ class PublicNoticeTest {
         }
     }
 
+    @Test fun noticeOpensImmediatelyWhenPipIsRejected() {
+        ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
+            var opened = 0
+            scenario.onActivity { player ->
+                player.KLASWebView.webViewClient = android.webkit.WebViewClient()
+                player.KLASWebView.stopLoading()
+                player.listWebView.stopLoading()
+                player.withSinglePlayback {}
+                player.isPlayerVisible = true
+                player.isPlaying = true
+                assertTrue(VideoPlayerActivity.deferNoticeUntilResume(player.taskId) { opened++ })
+                VideoPlayerActivity.trackForeground(player)
+                var attempts = 0
+                player.resumePendingNotice {
+                    attempts++
+                    false
+                }
+                assertEquals(1, attempts)
+                assertEquals(1, opened)
+                player.resumePendingNotice { error("already consumed") }
+                assertEquals(1, opened)
+            }
+        }
+    }
+
+    @Test fun stoppedLockClearsEveryPinMode() {
+        for (mode in LockActivity.Mode.entries) {
+            val intent = Intent(app, LockActivity::class.java).putExtra("MODE", mode.name)
+            ActivityScenario.launch<LockActivity>(intent).use { scenario ->
+                scenario.onActivity {
+                    it.onKeyDown(android.view.KeyEvent.KEYCODE_1, null)
+                    assertEquals(1, it.enteredDigits)
+                }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { assertEquals(0, it.enteredDigits) }
+            }
+        }
+    }
+
+    @Test fun blockedCrossSiteRedirectStopsSpinner() {
+        val intent = Intent(app, LinkViewActivity::class.java).putExtra("url", "https://example.invalid")
+        ActivityScenario.launch<LinkViewActivity>(intent).use { scenario ->
+            scenario.onActivity { activity ->
+                val web = activity.webView
+                val request = object : android.webkit.WebResourceRequest {
+                    override fun getUrl() = Uri.parse("https://other.invalid/path")
+                    override fun isForMainFrame() = true
+                    override fun isRedirect() = true
+                    override fun hasGesture() = false
+                    override fun getMethod() = "GET"
+                    override fun getRequestHeaders() = mutableMapOf<String, String>()
+                }
+                web.webViewClient.onPageStarted(web, "https://example.invalid", null)
+                assertTrue(activity.isLoading)
+                assertTrue(web.webViewClient.shouldOverrideUrlLoading(web, request))
+                assertFalse(activity.isLoading)
+            }
+        }
+    }
+
+    @Test fun onlyPrivateReceiverAndLauncherCanOpenNotifications() {
+        assertFalse(app.packageManager.getActivityInfo(push().component!!, 0).exported)
+        val external = push().setClass(app, MainActivity::class.java)
+        assertFalse(external.isNoticeLauncherIntent())
+        external.action = Intent.ACTION_MAIN
+        assertFalse(external.isNoticeLauncherIntent())
+        external.addCategory(Intent.CATEGORY_LAUNCHER)
+        assertTrue(external.isNoticeLauncherIntent())
+        external.data = Uri.parse("https://example.org")
+        assertFalse(external.isNoticeLauncherIntent())
+    }
+
+    @Test fun logoutClosesListPlayerAfterHomeTakesFocus() {
+        ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                VideoPlayerActivity.trackForeground(it)
+                VideoPlayerActivity.trackForeground(android.app.Activity())
+                VideoPlayerActivity.closeForLogout()
+                assertTrue(it.isFinishing)
+            }
+        }
+    }
+
     @Test fun noticeListOpensSamePrivateReaderWithoutSession() {
         val article = "https://ce.kw.ac.kr/board/123"
         ActivityScenario.launch(com.icecream.kwklasplus.notification.NoticeSettingsActivity::class.java).use { scenario ->
@@ -94,31 +179,6 @@ class PublicNoticeTest {
         } finally {
             instrumentation.removeMonitor(reader)
             instrumentation.removeMonitor(home)
-        }
-    }
-
-    @Test fun noticeOpensImmediatelyWhenPipIsRejected() {
-        ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
-            var opened = 0
-            scenario.onActivity { player ->
-                player.KLASWebView.webViewClient = android.webkit.WebViewClient()
-                player.KLASWebView.stopLoading()
-                player.listWebView.stopLoading()
-                player.withSinglePlayback {}
-                player.isPlayerVisible = true
-                player.isPlaying = true
-                assertTrue(VideoPlayerActivity.deferNoticeUntilResume(player.taskId) { opened++ })
-                VideoPlayerActivity.trackForeground(player)
-                var attempts = 0
-                player.resumePendingNotice {
-                    attempts++
-                    false
-                }
-                assertEquals(1, attempts)
-                assertEquals(1, opened)
-                player.resumePendingNotice { error("already consumed") }
-                assertEquals(1, opened)
-            }
         }
     }
 

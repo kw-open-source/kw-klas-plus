@@ -2,35 +2,49 @@ import Shared
 import SwiftUI
 import UIKit
 
+@MainActor
+private final class StartupControllers: ObservableObject {
+    let auth: AuthSessionController
+    let lock: AppLockController
+    let library: LibraryQrController
+
+    init() {
+        let auth = AuthSessionController()
+        let lock = AppLockController(store: auth.authRuntime.dependencies.appLockStore)
+        self.auth = auth
+        self.lock = lock
+        library = LibraryQrController(
+            service: auth.authRuntime.dependencies.libraryService,
+            appLock: lock,
+            isSessionAuthenticated: { [weak auth] in auth?.phase == .authenticated }
+        )
+    }
+}
+
 struct StartupRootView: View {
+    @Binding var splashVisible: Bool
+    @Binding var pendingURL: URL?
+    @StateObject private var controllers = StartupControllers()
+
+    var body: some View {
+        StartupContent(splashVisible: $splashVisible, pendingURL: $pendingURL,
+                       controller: controllers.auth, appLock: controllers.lock, libraryQr: controllers.library)
+    }
+}
+
+private struct StartupContent: View {
     @EnvironmentObject private var access: LaunchAccess
     @Binding var splashVisible: Bool
     @Binding var pendingURL: URL?
     @ObservedObject private var noticePresentation = NoticePresentation.shared
     @State private var needsNoticeRefresh = true
     @State private var supportSummary: String?
-    @StateObject private var controller: AuthSessionController
-    @StateObject private var appLock: AppLockController
-    @StateObject private var libraryQr: LibraryQrController
+    @ObservedObject var controller: AuthSessionController
+    @ObservedObject var appLock: AppLockController
+    @ObservedObject var libraryQr: LibraryQrController
     @StateObject private var academicWidgets = AcademicWidgetOpenController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-
-    init(splashVisible: Binding<Bool>, pendingURL: Binding<URL?>) {
-        _splashVisible = splashVisible
-        _pendingURL = pendingURL
-        let auth = AuthSessionController()
-        let lock = AppLockController(store: auth.authRuntime.dependencies.appLockStore)
-        _controller = StateObject(wrappedValue: auth)
-        _appLock = StateObject(wrappedValue: lock)
-        _libraryQr = StateObject(
-            wrappedValue: LibraryQrController(
-                service: auth.authRuntime.dependencies.libraryService,
-                appLock: lock,
-                isSessionAuthenticated: { auth.phase == .authenticated }
-            )
-        )
-    }
 
     private var showsStartupSplash: Bool {
         switch controller.phase {
@@ -94,18 +108,19 @@ struct StartupRootView: View {
             Text(LoginFailureNotices.shared.SUPPORT_MESSAGE)
         }
         .accessibilityIdentifier(isBlocked ? "auth_alert" : "")
-        .fullScreenCover(item: lockCoverMode) { _ in
+        .fullScreenCover(item: lockCoverMode, onDismiss: appLock.coverDidDismiss) { _ in
             LockScreenView(controller: appLock)
                 .preferredColorScheme(lockColorScheme)
+                .onAppear { appLock.coverDidAppear() }
         }
         .task {
             guard access.state.notice == nil else { return }
             access.controller = controller
-            openPendingURL()
             await Task.yield()
             guard !Task.isCancelled, access.state.notice == nil else { return }
             controller.setAppActive(scenePhase == .active)
             controller.start()
+            openPendingURL()
             if scenePhase == .active { AcademicReminderHost.shared.foreground() }
             applyAppLock(for: scenePhase)
         }
@@ -128,6 +143,8 @@ struct StartupRootView: View {
                 )
             } else {
                 needsNoticeRefresh = true
+                academicWidgets.detachHost()
+                if !isRestoringSession { academicWidgets.clearPending() }
                 appLock.dismissUnlockCover()
             }
             if !isRestoringSession { libraryQr.consumePendingWidgetSettings() }
@@ -157,7 +174,7 @@ struct StartupRootView: View {
     }
 
     private var shouldHideHome: Bool {
-        libraryQr.isQrBypassActive || (appLock.store.isEnabled() && !appLock.store.isUnlocked)
+        libraryQr.isQrBypassActive || (appLock.store.isEnabled() && (scenePhase != .active || !appLock.store.isUnlocked))
     }
 
     private var loginFlow: some View {
@@ -212,6 +229,9 @@ struct StartupRootView: View {
         if phase == .background {
             appLock.handleScenePhase(phase)
             return
+        }
+        if phase == .active {
+            appLock.reconcileBackgroundLock()
         }
         guard isSessionAuthenticated, !noticePresentation.isReading, !libraryQr.isQrBypassActive else { return }
         appLock.handleScenePhase(phase)

@@ -181,6 +181,8 @@ class ReminderEngineTest {
         f.store.failRead=false;f.store.raw="not-json"
         assertFailsWith<IllegalStateException> { f.engine().snapshot() }
         assertTrue(f.platform.cancelledAll)
+        f.engine().clear()
+        assertFalse(f.engine().snapshot().deadlineEnabled)
     }
     @Test fun startingHomeQueryDoesNotInvalidateBackgroundButNewerHomeSuccessDoes()=runBlocking {
         for(homeSucceeds in listOf(false,true)) {

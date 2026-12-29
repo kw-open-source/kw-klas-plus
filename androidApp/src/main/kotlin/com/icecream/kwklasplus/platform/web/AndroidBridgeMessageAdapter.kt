@@ -70,7 +70,8 @@ class AndroidBridgeMessageAdapter(
             }
             val origin = "${sourceOrigin.scheme}://${sourceOrigin.authority}"
             val generation = navigationGeneration
-            scope.launch {
+            scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                if (navigationGeneration != generation) return@launch
                 val response = router.route(
                         payload,
                         BridgeContext(surface, origin, isMainFrame, payloadSizeBytes = 0),

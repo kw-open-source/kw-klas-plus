@@ -33,6 +33,7 @@ internal class KlasHttpAuthDriver(
     private val client: HttpClient,
     private val cookieStorage: CookiesStorage,
     private val tokenEncryptor: LoginTokenEncryptor,
+    private val userAgent: String,
     private val json: Json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -64,7 +65,7 @@ internal class KlasHttpAuthDriver(
         return try {
             responses["LoginForm.do"] = "no response"
             val loginPage = client.get(KlasUrls.KLAS_LOGIN) {
-                header(HttpHeaders.UserAgent, USER_AGENT)
+                header(HttpHeaders.UserAgent, userAgent)
             }
             responses["LoginForm.do"] = "HTTP ${loginPage.status.value}"
             if (!loginPage.status.isSuccess()) return failed(AuthFailure.Network, loginPage.status.value)
@@ -168,7 +169,7 @@ internal class KlasHttpAuthDriver(
         contentType(ContentType.Application.Json)
         header(HttpHeaders.Origin, KlasUrls.KLAS_BASE)
         header(HttpHeaders.Referrer, "${KlasUrls.KLAS_BASE}/")
-        header(HttpHeaders.UserAgent, USER_AGENT)
+        header(HttpHeaders.UserAgent, userAgent)
         header(X_REQUESTED_WITH, XML_HTTP_REQUEST)
         setBody(json.encodeToString(body))
     }
@@ -180,10 +181,6 @@ internal class KlasHttpAuthDriver(
         const val SESSION_COOKIE_NAME = "SESSION"
         const val X_REQUESTED_WITH = "X-Requested-With"
         const val XML_HTTP_REQUEST = "XMLHttpRequest"
-        const val USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 " +
-                "Whale/3.25.232.19 Safari/537.36"
     }
 }
 

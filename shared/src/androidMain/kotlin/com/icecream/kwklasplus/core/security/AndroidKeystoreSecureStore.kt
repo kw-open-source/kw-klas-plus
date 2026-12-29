@@ -64,11 +64,11 @@ class AndroidKeystoreSecureStore(
         check(preferences.edit().remove(key.storageKey).commit())
     }
 
-    private fun getOrCreateKey(): SecretKey {
+    private fun getOrCreateKey(): SecretKey = synchronized(keyLock) {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
         (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
 
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER).run {
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER).run {
             init(
                 KeyGenParameterSpec.Builder(
                     keyAlias,
@@ -87,6 +87,7 @@ class AndroidKeystoreSecureStore(
         get() = "secret_${name.lowercase()}"
 
     companion object {
+        private val keyLock = Any()
         const val PREFERENCES_NAME = "kmp_secure_store_v1"
         const val DEFAULT_KEY_ALIAS = "kw_klas_plus_kmp_secure_store_v1"
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
