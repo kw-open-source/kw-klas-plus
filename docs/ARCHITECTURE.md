@@ -171,10 +171,14 @@ Android NotificationManager/1시간 JobScheduler와 iOS UNUserNotificationCenter
 
 | 기능 | 플랫폼별 구현·차이 |
 |---|---|
-| 강의 재생·PIP | Android는 Activity PIP, iOS는 WKWebView HTML5 PIP를 사용합니다. iOS PIP 창의 ±10초 조작은 Android와 같지 않아요. [ADR-001](adr/ADR-001-ios-player-pip.md) |
+| 강의 재생·PIP | Android는 Activity PIP + `MediaSession`/`MediaStyle` 미디어 컨트롤(`LecturePlaybackService`), iOS는 단일 `klasHolder` `WKWebView` 내부 `#LEARN_IFRAME`(`WKFrameInfo`) + HTML5 PIP를 사용합니다. iOS PIP 창의 ±10초 조작은 Android와 같지 않아요. [ADR-001](adr/ADR-001-ios-player-pip.md) |
 | 도서관 QR 위젯 | Android·iOS 모두 정적 아이콘에서 앱의 QR 화면을 엽니다. iOS 위젯에는 개인정보를 공유하지 않아요. [ADR-002](adr/ADR-002-ios-library-qr-widget.md) |
 | 학사 시간표·캘린더 위젯 | Android 구현은 [ADR-004](adr/ADR-004-android-academic-widgets.md)를 따릅니다. iOS WidgetKit 표시·딥링크는 [ADR-005](adr/ADR-005-ios-academic-widgets.md), iOS 17 캘린더 새로고침은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md)를 따릅니다. iOS 캘린더 새로고침은 SESSION 원문을 App Group에 두지 않고 Keychain Access Group의 SESSION·암호화 비밀번호만 확장과 공유합니다. |
 | iOS Liquid Glass | iOS 26 이상에서만 시스템 컴포넌트와 플로팅 오버레이에 glass를 적용하고, iOS 16~18과 Android 화면은 유지합니다. [ADR-010](adr/ADR-010-ios-liquid-glass.md) |
+
+Android 앱 잠금이 켜져 있으면 강의 PiP 진입 시 잠금 해제 상태를 즉시 만료한다. 이미 재생 중이던 동일한 플레이어를 확대해 시청하는 동안만 인증 요청을 생략하며 앱의 잠금을 해제하지 않는다. 보호된 화면으로 돌아가거나 위젯·강의 목록·KLAS로 이동할 때는 잠금을 확인한다. 공개 공지·도서관 QR 등 기존 예외는 유지한다. 잠금 화면은 요청한 화면과 같은 태스크에 연다. PiP 중 인증 후 다시 백그라운드로 이동하면 프로세스의 `onPause`에서도 재잠금한다.
+
+강의 재생 중 시간표·캘린더 위젯을 열면 Android는 강의 PiP 태스크를 제외하고 앱을 연다. iOS는 WebKit PiP 전환을 요청하고 성공 여부를 확인한 뒤 위젯 탭을 표시한다. 미지원 또는 전환 실패 시 재생을 일시정지한다. 기존 위젯 URI와 잠금 해제·세션 확인 절차는 유지한다.
 
 iOS 학사 위젯은 `widgetRenderingMode`의 `.accented`에서 투명 콘텐츠 배경과 일정·수업·오늘 날짜의 윤곽선을 사용한다. iOS 17 이상 배경은 시스템이 관리하는 `containerBackground`에 두며 iOS 16은 기존 배경을 유지한다. 일반 모드의 배경은 기본 표면의 `systemBackground`를 사용하고 글자·과목 팔레트와 갱신·딥링크·저장 계약은 유지한다. 강조 그룹과 검증 범위는 [ADR-005의 Clear/Tinted 항목](adr/ADR-005-ios-academic-widgets.md#cleartinted-렌더링-대응-81)을 따른다.
 
@@ -193,6 +197,7 @@ Android·iOS 홈은 전체 학기 식별자를 유지하고 선택 학기의 과
 ### 보안 위협과 회귀 검증
 
 - 위젯 인증과 로그아웃이 겹쳐도 공유 SESSION이 다시 저장되지 않아야 합니다. `IosAcademicWidgetSessionContractTest`는 별도 파일 잠금 인스턴스와 두 코디네이터로 늦은 인증 결과·계정 변경·저장 중 로그아웃을 검증합니다. iOS 학사일정 위젯은 인증 정보 조회 오류를 자격 증명 부재와 구분해 재시도합니다.
+- Android 강의 PiP가 프로세스의 `onStop`을 막아 다른 화면까지 인증 없이 노출될 수 있다. `LockRestorationTest`는 홈 이동 후 위젯 재인증, 강의 확대 후 재생 유지와 뒤로가기·KLAS 진입 시 재인증을 확인한다. PiP 예외를 제거할 때는 확대에도 일반 잠금 검사를 적용하고 PiP 진입 시 재잠금은 유지한다.
 - QR 잠금 예외는 QR만 허용합니다. iOS는 예외가 활성화되었거나 앱이 잠겨 있으면 홈을 불투명하게 가리고 접근성·터치를 차단합니다. 기존 홈 WebView 인스턴스와 QR 시트 크기는 유지합니다. `IosAppLockStoreTests`에서 보호 화면 렌더링을 검증합니다.
 - iOS가 세션 복원 중일 때 도서관 QR 위젯에서 요청한 출입증 설정은 복원 결과를 기다립니다. KLAS 인증 상태와 앱 잠금을 확인한 뒤에만 설정 시트를 열고, 보류 중 앱이 백그라운드로 이동하면 요청을 폐기합니다.
 - 외부 프레임·큰 문자열·과도한 JSON 중첩은 파서 호출 전에 거부합니다. `JsonBridgeRouterTest`, `BridgeJsonCodecTest`, `IosBridgeMessageAdapterTests`에서 거부와 정상 요청을 함께 검증합니다.
@@ -217,3 +222,4 @@ Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목�
 - iOS 홈의 `openPage`는 공지 상세와 신뢰한 앱·학교 콘텐츠를 앱 안에서 열고 그 밖의 검증된 HTTP(S) 주소를 외부로 전달합니다. 웹뷰의 자동 리디렉션은 외부 앱을 실행하지 않습니다. Android 게시판·링크·과제에서 사용자가 최상위 프레임의 문자·지도 링크를 누르면 번호 또는 좌표와 검색어를 검증합니다.
 - 알림 설정 시도 ID는 프로세스 내에서 단조 증가하며 데모 요청은 음수로 구분합니다. 이전 데모에서 늦게 도착한 결과가 다음 데모의 권한 요청을 완료할 수 없습니다.
 - Android 인증 다운로드는 최초 학교 HTTPS 주소를 검증한 뒤 시스템 DownloadManager에 맡긴다. 리디렉션 시 최초 쿠키가 다른 호스트에 전달될 수 있다. 다운로드, 세션, 브리지의 위협 및 회귀 검증과 롤백은 [ADR-020](adr/ADR-020-session-and-webview-boundaries.md)에 기록한다.
+- Android 강의 백그라운드 재생은 `mediaPlayback` 타입 `LecturePlaybackService`와 `MediaSession` 기반 미디어 컨트롤을 사용하며, 앱 잠금이 켜져 있으면 `VISIBILITY_PRIVATE`와 일반 `publicVersion`으로 잠금화면 과목·강의명을 숨긴다. iOS 단일 `klasHolder` 플레이어는 기존 Bridge v1의 최상위 프레임 제한을 유지하고, 서브프레임 제어용 내부 채널 `klasEmbeddedPlayer`는 `!isMainFrame`·`https://*.kw.ac.kr`·읽기 전용 상태 이벤트(`frameReady`, `playerStates`)와 `klas.kw.ac.kr` 최상위 프레임의 `duplicateWindow`만 수락한다. 세부 결정과 롤백은 [ADR-001](adr/ADR-001-ios-player-pip.md)을 따른다.
