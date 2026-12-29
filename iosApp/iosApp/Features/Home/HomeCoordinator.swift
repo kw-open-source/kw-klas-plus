@@ -268,7 +268,7 @@ final class HomeCoordinator: ObservableObject {
     private func openEntryTab(_ tab: String) {
         if tab == "calendar" || tab == "timetable" {
             switchToTab("timetable", widgetMode: tab)
-            if let player = activeVideoModel, isVideoScreenPresented {
+            if let player = activeVideoModel, isPresentingVideo(player) {
                 player.prepareForWidget { [weak self, weak player] in
                     guard let self, let player, self.activeVideoModel === player else { return }
                     self.path = NavigationPath()
@@ -536,10 +536,15 @@ final class HomeCoordinator: ObservableObject {
 
     @Published private(set) var activeVideoModel: VideoScreenModel?
 
+    func isPresentingVideo(_ model: VideoScreenModel) -> Bool {
+        if let presented = presentedVideoModel {
+            return presented === model
+        }
+        return isVideoScreenPresented
+    }
+
     var activeBackgroundVideoModel: VideoScreenModel? {
-        guard let active = activeVideoModel, active.isInPictureInPicture else { return nil }
-        if presentedVideoModel === active { return nil }
-        if presentedVideoModel == nil && isVideoScreenPresented { return nil }
+        guard let active = activeVideoModel, active.isInPictureInPicture, !isPresentingVideo(active) else { return nil }
         return active
     }
 

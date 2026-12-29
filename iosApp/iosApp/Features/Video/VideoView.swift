@@ -836,9 +836,7 @@ final class VideoScreenModel: ObservableObject {
         hideController()
         IosPlayerOrientation.lockPortraitOnPhone()
         Task { @MainActor in
-            let showingSelf = self.coordinator?.presentedVideoModel === self
-                || (self.coordinator?.presentedVideoModel == nil && self.coordinator?.isVideoScreenPresented == true)
-            if !showingSelf {
+            if self.coordinator?.isPresentingVideo(self) != true {
                 self.coordinator?.openVideo(subjectId: self.subjectId, yearSemester: self.yearSemester)
             }
         }
@@ -871,7 +869,7 @@ final class VideoScreenModel: ObservableObject {
                         self.isPlayerVisible = false
                         if self.widgetTransition != nil {
                             self.finishWidgetTransition()
-                        } else if wasPlayerVisible && self.coordinator?.isVideoScreenPresented == true {
+                        } else if wasPlayerVisible && self.coordinator?.isPresentingVideo(self) == true {
                             self.onDismissRequested?()
                         }
                     }
@@ -1358,8 +1356,8 @@ struct VideoView: View {
             }
             if model.coordinator?.presentedVideoModel === model {
                 model.coordinator?.presentedVideoModel = nil
+                model.coordinator?.isVideoScreenPresented = false
             }
-            model.coordinator?.isVideoScreenPresented = false
             model.cancelWidgetTransition()
             model.onDismissRequested = nil
         }
