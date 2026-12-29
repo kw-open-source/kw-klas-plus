@@ -1371,6 +1371,141 @@ final class IosVideoHostTests: XCTestCase {
         throw NSError(domain: "VideoLayoutTest", code: 1)
     }
 
+    func testEmbeddedPlayerReleasesFocusedKlasInputBeforeContainerTransition() async throws {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        let navigation = VideoTestNavigation()
+        let window = makeVideoWindow(
+            size: CGSize(width: 393, height: 852),
+            navigation: navigation,
+            coordinator: coordinator
+        )
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        navigation.isVideoPushed = true
+        try await waitForVideoCondition { coordinator.activeVideoModel != nil }
+        let model = try XCTUnwrap(coordinator.activeVideoModel)
+        _ = track(model)
+        model.showingKlas = true
+        try await waitForStablePlayerWebView(model.klasHolder.webView, requiredPolls: 2)
+
+        model.klasHolder.loadHTML("""
+            <html><body>
+                <input id="cert-input" type="text" />
+                <script>
+                    document.getElementById('cert-input').focus();
+                </script>
+            </body></html>
+            """, baseURL: URL(string: "https://klas.kw.ac.kr/std/lis/evltn/CertiStdPage.do")!)
+        try await waitForVideoCondition {
+            try await model.klasHolder.webView.evaluateJavaScript(
+                "document.activeElement && document.activeElement.id === 'cert-input'"
+            ) as? Bool == true
+        }
+        _ = model.klasHolder.webView.becomeFirstResponder()
+
+        model.receiveVideoURL("https://kwcommons.kw.ac.kr/em/67890")
+        try await waitForVideoCondition {
+            model.isUsingEmbeddedKlasPlayer && model.isPlayerVisible && !model.showingKlas
+        }
+        try await waitForStablePlayerWebView(model.klasHolder.webView, requiredPolls: 3)
+
+        XCTAssertFalse(model.klasHolder.webView.isFirstResponder)
+        XCTAssertNil(model.videoHolder.webView.url)
+        navigation.isVideoPushed = false
+        try await waitForVideoCondition { !coordinator.isVideoScreenPresented }
+    }
+
+    func testEmbeddedKlasPlayerKeepsConfirmEnabledAndRoutesIframeState() async throws {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+
+        model.klasHolder.loadHTML("""
+            <html><body>
+                <iframe id="LEARN_IFRAME" srcdoc="
+                    <video id='embedded-video' playsinline></video>
+                    <script>
+                        const v = document.querySelector('video');
+                        Object.defineProperty(v, 'webkitPresentationMode', {value: 'inline', writable: true});
+                        v.webkitSetPresentationMode = mode => { v.webkitPresentationMode = mode; };
+                    </script>
+                "></iframe>
+            </body></html>
+            """, baseURL: URL(string: "https://klas.kw.ac.kr/std/lis/evltn/OnlineCntntsView.do")!)
+        try await waitForVideoCondition {
+            try await model.klasHolder.webView.evaluateJavaScript("!!document.getElementById('LEARN_IFRAME')") as? Bool == true
+        }
+
+        model.receiveVideoURL("https://kwcommons.kw.ac.kr/em/12345")
+        XCTAssertTrue(model.isUsingEmbeddedKlasPlayer)
+        XCTAssertTrue(model.isPlayerVisible)
+        XCTAssertFalse(model.showingKlas)
+        XCTAssertTrue(model.isKlasConfirmPresentationEnabled)
+
+        model.klasHolder.javaScriptConfirmMessage = "이어서 시청할까요?"
+        let presented = WebJavaScriptConfirmPresentation.holder(
+            primary: model.listHolder,
+            secondary: model.klasHolder,
+            secondaryEnabled: model.isKlasConfirmPresentationEnabled,
+            sticky: nil
+        )
+        XCTAssertTrue(presented === model.klasHolder)
+        model.klasHolder.answerJavaScriptConfirm(true)
+    }
+
+    func testPipBrowsingVideoModelReusesWeakInstanceAndReleasesWhenDismissed() {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        let playing = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+        playing.isInPictureInPicture = true
+
+        weak var weakBrowsing: VideoScreenModel?
+        do {
+            let first = coordinator.videoModel(subjectId: "SUBJ02", yearSemester: "2026,1")
+            weakBrowsing = first
+            let second = coordinator.videoModel(subjectId: "SUBJ02", yearSemester: "2026,1")
+            XCTAssertTrue(first === second)
+            XCTAssertTrue(coordinator.activeVideoModel === playing)
+            first.listHolder.dispose()
+            first.klasHolder.dispose()
+            first.videoHolder.dispose()
+        }
+        XCTAssertNil(weakBrowsing)
+    }
+
+    func testForegroundKlasWebContentTerminationShowsToastAndReturnsToLectureList() async throws {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+        model.klasHolder.loadHTML(
+            "<html><body>viewer</body></html>",
+            baseURL: URL(string: "https://klas.kw.ac.kr/std/lis/evltn/OnlineCntntsView.do")!
+        )
+        try await waitForVideoCondition { model.klasHolder.webView.url != nil }
+        let viewerState = WebNavigationState(
+            loadPhase: .ready(url: "https://klas.kw.ac.kr/std/lis/evltn/OnlineCntntsView.do"),
+            canGoBack: false,
+            canGoForward: false
+        )
+        model.handleKlasNavigation(viewerState)
+        model.handleKlasNavigation(viewerState)
+        model.receiveVideoURL("https://kwcommons.kw.ac.kr/em/99999")
+        XCTAssertTrue(model.isUsingEmbeddedKlasPlayer)
+        XCTAssertTrue(model.isPlayerVisible)
+
+        model.klasHolder.handleWebContentProcessDidTerminate()
+
+        XCTAssertFalse(model.isPlayerVisible)
+        XCTAssertFalse(model.isUsingEmbeddedKlasPlayer)
+        XCTAssertNotNil(coordinator.toastMessage)
+        XCTAssertNil(coordinator.activeVideoModel)
+        XCTAssertEqual(model.lastVideoScriptSource, PlayerWebScripts.shared.playback(command: .pause).reveal())
+    }
+
     private func makeCoordinator() -> HomeCoordinator {
         let suite = "com.icecream.kwklasplus.test.video.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
