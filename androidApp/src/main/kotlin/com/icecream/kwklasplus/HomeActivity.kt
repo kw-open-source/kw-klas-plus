@@ -345,11 +345,7 @@ class HomeActivity : AppCompatActivity() {
         if (redirectToLoginIfSetupIncomplete()) return
 
         if (com.icecream.kwklasplus.manager.AppLockManager.isAppLockEnabled(this) && !com.icecream.kwklasplus.manager.AppLockManager.isUnlocked) {
-            val lockIntent = Intent(this, LockActivity::class.java).apply {
-                putExtra("MODE", "UNLOCK")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            }
-            startActivity(lockIntent)
+            com.icecream.kwklasplus.manager.AppLockManager.requestUnlock(this)
         }
 
         onBackPressedCallback = object : OnBackPressedCallback(true) {

@@ -3,7 +3,6 @@ package com.icecream.kwklasplus.manager
 import android.app.Activity
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -15,7 +14,6 @@ import com.icecream.kwklasplus.LinkViewActivity
 import com.icecream.kwklasplus.LoginActivity
 import com.icecream.kwklasplus.LockActivity
 import com.icecream.kwklasplus.MainActivity
-import com.icecream.kwklasplus.core.lock.AppLockEvent
 import com.icecream.kwklasplus.core.lock.AppLockPolicy
 import com.icecream.kwklasplus.core.lock.AppLockState
 import com.icecream.kwklasplus.widget.WidgetEntryActivity
@@ -47,21 +45,23 @@ class AppLifecycleObserver(
             activity is com.icecream.kwklasplus.notification.PublicNoticeActivity ||
             activity is LoginActivity ||
             activity is WidgetEntryActivity ||
+            (activity is VideoPlayerActivity && activity.isContinuingPipPlayback) ||
             isUnauthenticatedLink
         if (policy.shouldRequestUnlock(state, isExemptHost)) {
-            activity.startActivity(Intent(activity, LockActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                putExtra("MODE", "UNLOCK")
-            })
+            AppLockManager.requestUnlock(activity)
         }
+    }
+
+    override fun onPause(owner: LifecycleOwner) {
+        // 잠금 해제 후 다시 홈으로 나가도 PiP 때문에 프로세스가 STARTED에 머물 수 있다.
+        if (VideoPlayerActivity.pipTask() != null) AppLockManager.lockAfterBackground(context)
     }
 
     override fun onStop(owner: LifecycleOwner) {
         super.onStop(owner)
         VideoPlayerActivity.cancelWaitingNotice()
         sessionKeepAlive.onBackground()
-        val state = AppLockState(AppLockManager.isAppLockEnabled(context), AppLockManager.isUnlocked)
-        AppLockManager.isUnlocked = policy.reduce(state, AppLockEvent.EnteredBackground).unlocked
+        AppLockManager.lockAfterBackground(context)
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
