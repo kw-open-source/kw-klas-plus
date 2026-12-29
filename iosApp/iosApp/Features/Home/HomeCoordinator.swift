@@ -535,6 +535,7 @@ final class HomeCoordinator: ObservableObject {
     }
 
     @Published private(set) var activeVideoModel: VideoScreenModel?
+    private weak var browsingVideoModel: VideoScreenModel?
 
     func isPresentingVideo(_ model: VideoScreenModel) -> Bool {
         if let presented = presentedVideoModel {
@@ -553,6 +554,10 @@ final class HomeCoordinator: ObservableObject {
            existing.subjectId == subjectId && existing.yearSemester == yearSemester {
             return existing
         }
+        if let browsing = browsingVideoModel,
+           browsing.subjectId == subjectId && browsing.yearSemester == yearSemester {
+            return browsing
+        }
         let newModel = VideoScreenModel(
             subjectId: subjectId,
             yearSemester: yearSemester,
@@ -561,11 +566,16 @@ final class HomeCoordinator: ObservableObject {
         )
         if activeVideoModel?.isInPictureInPicture != true {
             activeVideoModel = newModel
+        } else {
+            browsingVideoModel = newModel
         }
         return newModel
     }
 
     func activateVideoModel(_ model: VideoScreenModel) {
+        if browsingVideoModel === model {
+            browsingVideoModel = nil
+        }
         guard activeVideoModel !== model else { return }
         if let previous = activeVideoModel, previous.isInPictureInPicture {
             previous.stopPictureInPictureForReplacement()
