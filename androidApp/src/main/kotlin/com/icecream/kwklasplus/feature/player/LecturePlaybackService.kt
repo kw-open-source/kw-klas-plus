@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -36,6 +38,7 @@ internal data class LecturePlaybackMediaState(
 class LecturePlaybackService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaSession: MediaSession? = null
+    private var defaultArtwork: Bitmap? = null
     private var currentState = LecturePlaybackMediaState()
     private var lastSyncedPositionMs = -1L
     private var lastSyncedAtElapsedMs = 0L
@@ -53,6 +56,7 @@ class LecturePlaybackService : Service() {
         super.onCreate()
         activeInstance = this
         ensureNotificationChannel()
+        defaultArtwork = createDefaultArtwork()
         mediaSession = MediaSession(this, SESSION_TAG).apply {
             setSessionActivity(openPlayerPendingIntent())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -116,6 +120,7 @@ class LecturePlaybackService : Service() {
             release()
         }
         mediaSession = null
+        defaultArtwork = null
         stopForegroundCompat()
         super.onDestroy()
     }
@@ -147,6 +152,10 @@ class LecturePlaybackService : Service() {
                 .putString(MediaMetadata.METADATA_KEY_TITLE, effectiveTitle)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, ARTIST_LABEL)
                 .apply {
+                    defaultArtwork?.let { artwork ->
+                        putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+                        putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork)
+                    }
                     if (sanitized.durationMs > 0L) {
                         putLong(MediaMetadata.METADATA_KEY_DURATION, sanitized.durationMs)
                     }
@@ -340,6 +349,7 @@ class LecturePlaybackService : Service() {
 
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_academic_reminder)
+            .setLargeIcon(defaultArtwork)
             .setContentTitle(state.displayTitle())
             .setContentText(ARTIST_LABEL)
             .setOngoing(state.isPlaying)
@@ -389,6 +399,15 @@ class LecturePlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+    private fun createDefaultArtwork(): Bitmap? = runCatching {
+        val drawable = ContextCompat.getDrawable(this, R.drawable.lecture_media_artwork) ?: return null
+        val bitmap = Bitmap.createBitmap(ARTWORK_SIZE_PX, ARTWORK_SIZE_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
+        drawable.draw(canvas)
+        bitmap
+    }.getOrNull()
+
     private fun LecturePlaybackMediaState.displayTitle(): String =
         title.trim().ifEmpty { DEFAULT_TITLE }
 
@@ -415,6 +434,7 @@ class LecturePlaybackService : Service() {
         private const val EXTRA_APP_LOCK_ENABLED = "extra_app_lock_enabled"
         private const val DEFAULT_TITLE = "온라인 강의"
         private const val ARTIST_LABEL = "KLAS+"
+        private const val ARTWORK_SIZE_PX = 512
 
         @Volatile
         private var activeInstance: LecturePlaybackService? = null
