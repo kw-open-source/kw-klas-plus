@@ -53,6 +53,35 @@ final class IosVideoHostTests: XCTestCase {
         XCTAssertEqual(autoHidden, "none")
     }
 
+    func testInlineLectureVideoFillsViewportUntilWebControlsReturn() async throws {
+        let model = track(VideoScreenModel(subjectId: "TEST", yearSemester: "2026,2", sessionToken: nil, coordinator: makeCoordinator()))
+        let web = model.videoHolder.webView
+        web.frame = CGRect(x: 0, y: 0, width: 400, height: 225)
+        model.videoHolder.loadHTML("""
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <div style="transform: translate(60px, 25px); width: 272px; overflow: hidden">
+                <video playsinline style="width: 272px; height: 153px"></video>
+            </div>
+            <script>function $(s){return {remove:function(){}}}</script>
+            """, baseURL: URL(string: "https://vod.kw.ac.kr")!)
+        try await waitForVideoCondition {
+            try await web.evaluateJavaScript("!!document.getElementById('klas-plus-hide-player-controller')") as? Bool == true
+        }
+        let fillsViewport = """
+            (() => {
+                const video = document.querySelector('video');
+                const rect = video.getBoundingClientRect();
+                return rect.x === 0 && rect.y === 0 && rect.width === innerWidth &&
+                    rect.height === innerHeight && rect.width > 0 && getComputedStyle(video).objectFit === 'contain';
+            })()
+            """
+        let fills = try await web.evaluateJavaScript(fillsViewport) as? Bool
+        XCTAssertEqual(fills, true)
+        _ = try await web.evaluateJavaScript(PlayerWebScripts.shared.setControllerVisible(visible: true).reveal())
+        let restored = try await web.evaluateJavaScript("document.querySelector('video').offsetWidth") as? Int
+        XCTAssertEqual(restored, 272)
+    }
+
     func testPictureInPictureSupportIsUnknownUntilVideoExists() async throws {
         let model = track(VideoScreenModel(subjectId: "TEST", yearSemester: "2026,2", sessionToken: nil, coordinator: makeCoordinator()))
         model.videoHolder.loadHTML("<html><body id='pip-test'></body></html>", baseURL: URL(string: "https://vod.kw.ac.kr")!)
@@ -774,16 +803,82 @@ final class IosVideoHostTests: XCTestCase {
         XCTAssertNil(coordinator.activeVideoModel)
     }
 
+    func testWidgetWaitsForConfirmedPipThenClearsEntireLecturePath() async throws {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        coordinator.handleBootstrap(Self.readyHomeResult())
+        let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+        coordinator.path.append("lecture")
+        coordinator.openVideo(subjectId: "SUBJ01", yearSemester: "2026,1")
+        coordinator.isVideoScreenPresented = true
+        showPlayer(model)
+        model.uiState.isPlaying = true
+        let web = model.videoHolder.webView
+        model.videoHolder.loadHTML("""
+            <video id="fixture" playsinline></video>
+            <script>
+                const v = document.querySelector('video');
+                Object.defineProperty(v, 'webkitPresentationMode', {value: 'inline', writable: true});
+                v.webkitSetPresentationMode = mode => { v.webkitPresentationMode = mode; };
+            </script>
+            """, baseURL: URL(string: "https://vod.kw.ac.kr")!)
+        try await waitForVideoCondition {
+            try await web.evaluateJavaScript("!!document.getElementById('fixture')") as? Bool == true
+        }
+        coordinator.openWidgetTab("timetable")
+        XCTAssertEqual(coordinator.path.count, 2)
+        XCTAssertEqual(model.lastVideoScriptSource, PlayerWebScripts.shared.enterPictureInPicture().reveal())
+        try await waitForVideoCondition { coordinator.path.isEmpty }
+        XCTAssertTrue(model.isInPictureInPicture)
+        XCTAssertTrue(coordinator.activeVideoModel === model)
+        XCTAssertEqual(coordinator.currentTab, "timetable")
+    }
+
+    func testWidgetDoesNotRestartOrPauseExistingPip() {
+        let coordinator = makeCoordinator()
+        defer { coordinator.dispose() }
+        coordinator.handleBootstrap(Self.readyHomeResult())
+        let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+        coordinator.path.append("lecture")
+        model.isInPictureInPicture = true
+        model.uiState.isPlaying = true
+        let before = model.lastVideoScriptSource
+        coordinator.openWidgetTab("calendar")
+        XCTAssertTrue(coordinator.path.isEmpty)
+        XCTAssertTrue(model.isInPictureInPicture)
+        XCTAssertEqual(model.lastVideoScriptSource, before)
+        XCTAssertTrue(coordinator.activeVideoModel === model)
+    }
+
+    func testCalendarWidgetPausesWhenPipIsUnavailableOrRejected() async throws {
+        for supported in [false, true] {
+            let coordinator = makeCoordinator()
+            defer { coordinator.dispose() }
+            coordinator.handleBootstrap(Self.readyHomeResult())
+            let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
+            coordinator.openVideo(subjectId: "SUBJ01", yearSemester: "2026,1")
+            coordinator.isVideoScreenPresented = true
+            showPlayer(model)
+            model.uiState.isPlaying = true
+            model.isPictureInPictureSupported = supported
+            coordinator.openWidgetTab("calendar")
+            try await waitForVideoCondition { coordinator.path.isEmpty }
+            XCTAssertEqual(model.lastVideoScriptSource, PlayerWebScripts.shared.playback(command: .pause).reveal())
+            XCTAssertFalse(model.isInPictureInPicture)
+            XCTAssertTrue(coordinator.activeVideoModel === model)
+        }
+    }
+
     func testNoticeOnlyRequestsPipForActivePlaybackAndKeepsPlayerUntilConfirmed() {
         let coordinator = makeCoordinator()
         defer { coordinator.dispose() }
         let model = track(coordinator.videoModel(subjectId: "SUBJ01", yearSemester: "2026,1"))
         showPlayer(model)
         let before = model.lastVideoScriptSource
-        model.prepareForPublicNotice()
+        model.requestAutomaticPictureInPicture()
         XCTAssertEqual(model.lastVideoScriptSource, before)
         model.uiState.isPlaying = true
-        model.prepareForPublicNotice()
+        model.requestAutomaticPictureInPicture()
         XCTAssertEqual(model.lastVideoScriptSource, PlayerWebScripts.shared.enterPictureInPicture().reveal())
         XCTAssertTrue(model.isPlayerVisible)
         XCTAssertFalse(model.isInPictureInPicture)

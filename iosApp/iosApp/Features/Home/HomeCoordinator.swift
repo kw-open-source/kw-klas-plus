@@ -83,7 +83,14 @@ final class HomeCoordinator: ObservableObject {
     @Published var theme = "system"
     @Published var qrPhase: QrAttendancePhase = .idle
     @Published var isPresentingQrScanner = false
-    var isVideoScreenPresented = false
+    @Published var isVideoScreenPresented = false
+    weak var presentedVideoModel: VideoScreenModel? {
+        didSet {
+            if oldValue !== presentedVideoModel {
+                objectWillChange.send()
+            }
+        }
+    }
     var libraryQr: LibraryQrController? {
         didSet {
             libraryQr?.onWebIdCardRefreshNeeded = { [weak self] in
@@ -261,6 +268,14 @@ final class HomeCoordinator: ObservableObject {
     private func openEntryTab(_ tab: String) {
         if tab == "calendar" || tab == "timetable" {
             switchToTab("timetable", widgetMode: tab)
+            if let player = activeVideoModel, isVideoScreenPresented {
+                player.prepareForWidget { [weak self, weak player] in
+                    guard let self, let player, self.activeVideoModel === player else { return }
+                    self.path = NavigationPath()
+                }
+            } else {
+                path = NavigationPath()
+            }
         } else {
             switchToTab(tab)
         }
@@ -519,7 +534,14 @@ final class HomeCoordinator: ObservableObject {
         }
     }
 
-    private(set) var activeVideoModel: VideoScreenModel?
+    @Published private(set) var activeVideoModel: VideoScreenModel?
+
+    var activeBackgroundVideoModel: VideoScreenModel? {
+        guard let active = activeVideoModel, active.isInPictureInPicture else { return nil }
+        if presentedVideoModel === active { return nil }
+        if presentedVideoModel == nil && isVideoScreenPresented { return nil }
+        return active
+    }
 
     func videoModel(subjectId: String, yearSemester: String) -> VideoScreenModel {
         if let existing = activeVideoModel,
@@ -532,8 +554,18 @@ final class HomeCoordinator: ObservableObject {
             sessionToken: sessionToken,
             coordinator: self
         )
-        activeVideoModel = newModel
+        if activeVideoModel?.isInPictureInPicture != true {
+            activeVideoModel = newModel
+        }
         return newModel
+    }
+
+    func activateVideoModel(_ model: VideoScreenModel) {
+        guard activeVideoModel !== model else { return }
+        if let previous = activeVideoModel, previous.isInPictureInPicture {
+            previous.stopPictureInPictureForReplacement()
+        }
+        activeVideoModel = model
     }
 
     func clearActiveVideoModelIfIdle() {
