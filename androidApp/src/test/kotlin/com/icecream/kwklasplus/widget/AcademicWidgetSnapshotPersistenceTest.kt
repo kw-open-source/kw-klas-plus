@@ -2,6 +2,7 @@ package com.icecream.kwklasplus.widget
 
 import com.icecream.kwklasplus.core.academic.AcademicWidgetSnapshot
 import com.icecream.kwklasplus.core.academic.AcademicWidgetSnapshotStore
+import com.icecream.kwklasplus.core.academic.WidgetSyncStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.CopyOnWriteArrayList
 
 class AcademicWidgetSnapshotPersistenceTest {
+    @Test fun calendarJobsWaitForRestoredLoginStatus() {
+        assertFalse(canScheduleCalendarJob(initialized = false, status = null))
+        assertFalse(canScheduleCalendarJob(true, WidgetSyncStatus.NEEDS_LOGIN))
+        assertTrue(canScheduleCalendarJob(true, null))
+        assertTrue(canScheduleCalendarJob(true, WidgetSyncStatus.READY))
+        assertTrue(canScheduleCalendarJob(true, WidgetSyncStatus.RETRY))
+    }
+
     @Test fun fileOperationsRunOffCallerThread() = runBlocking {
         val caller = Thread.currentThread()
         val threads = CopyOnWriteArrayList<Thread>()

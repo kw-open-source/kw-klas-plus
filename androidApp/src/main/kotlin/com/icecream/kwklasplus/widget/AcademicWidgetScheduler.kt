@@ -16,8 +16,14 @@ object AcademicWidgetScheduler {
     private const val DATE_JOB = 7202
     private const val REFRESH_JOB = 7203
 
+    fun cancelCalendar(context: Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        scheduler.cancel(CALENDAR_JOB)
+        scheduler.cancel(REFRESH_JOB)
+    }
+
     fun requestCalendar(context: Context, replacePending: Boolean = false) {
-        if (!AcademicWidgets.hasCalendar(context)) return
+        if (!AcademicWidgets.hasCalendar(context) || !context.appDependencies.academicWidgets.canScheduleCalendar()) return
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (replacePending || scheduler.getPendingJob(REFRESH_JOB) == null) {
             scheduler.schedule(JobInfo.Builder(REFRESH_JOB, ComponentName(context, AcademicWidgetJobService::class.java))
@@ -30,7 +36,7 @@ object AcademicWidgetScheduler {
         WidgetDisplayRefresh.schedule(context)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         val component = ComponentName(context, AcademicWidgetJobService::class.java)
-        if (AcademicWidgets.hasCalendar(context)) {
+        if (AcademicWidgets.hasCalendar(context) && context.appDependencies.academicWidgets.canScheduleCalendar()) {
             if (scheduler.getPendingJob(CALENDAR_JOB) == null) {
                 scheduler.schedule(JobInfo.Builder(CALENDAR_JOB, component)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
@@ -70,7 +76,7 @@ class AcademicWidgetJobService : JobService() {
         jobs[params.jobId] = scope.launch {
             val retry = if (AcademicWidgetScheduler.isDateJob(params.jobId)) {
                 appDependencies.academicWidgets.render()
-                AcademicWidgetScheduler.requestCalendar(this@AcademicWidgetJobService)
+                appDependencies.academicWidgets.requestCalendar()
                 false
             } else appDependencies.academicWidgets.syncCalendar()
             jobs.remove(params.jobId)
