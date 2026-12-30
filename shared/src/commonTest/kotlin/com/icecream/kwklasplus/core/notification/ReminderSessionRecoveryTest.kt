@@ -22,10 +22,14 @@ class ReminderSessionRecoveryTest {
             override suspend fun setSessionCookie(token: SecretValue) { cookie=token }
             override suspend fun clearSessionCookie() { cookie=null }
         },Clock { 1000 })
-        fun recovery(auth: WebAuthDriver,info: SessionInfoResult=SessionInfoResult.Success(SessionLeaseInfo(60,300,1800)))=ReminderSessionRecovery(object: SessionLeaseGateway {
+        fun recovery(
+            auth: WebAuthDriver,
+            info: SessionInfoResult=SessionInfoResult.Success(SessionLeaseInfo(60,300,1800)),
+            onInvalidCredentials: suspend (StoredCredential) -> Unit = {},
+        )=ReminderSessionRecovery(object: SessionLeaseGateway {
             override suspend fun fetchInfo(session: SecretValue,userAgent: KlasUserAgent)=info
             override suspend fun extend(session: SecretValue,userAgent: KlasUserAgent): SessionExtensionResult=error("not used")
-        },auth,sessions)
+        },auth,sessions,onInvalidCredentials)
     }
     @Test fun successfulLoginPromotesValidatedSessionWithoutCalendarRequest()=runBlocking {
         val f=Fixture();var calls=0
@@ -42,6 +46,25 @@ class ReminderSessionRecoveryTest {
         f.fail=true
         assertEquals(ReminderSourceResult.Retry,f.recovery(WebAuthDriver { WebAuthResult.SessionObserved(SecretValue.of("new")) }).recover({credential},ua))
         assertNull(f.cookie)
+    }
+    @Test fun clearsPasswordOnlyOnDefinitiveCredentialErrorWithoutCheckpointChange()=runBlocking {
+        val f=Fixture()
+        var cleared=0
+        for(failure in listOf(AuthFailure.InvalidCredentials,AuthFailure.CredentialMismatch(2))) {
+            assertEquals(ReminderSourceResult.NeedsLogin,f.recovery(WebAuthDriver { WebAuthResult.Failure(failure) },onInvalidCredentials={ cleared++ }).recover({credential},ua))
+        }
+        assertEquals(2,cleared)
+        for(failure in listOf(AuthFailure.Network,AuthFailure.Timeout,AuthFailure.MalformedResponse,AuthFailure.CaptchaRequired,AuthFailure.TwoFactorRequired,AuthFailure.TemporaryPasswordChangeRequired,AuthFailure.UnrecognizedConfirmation,AuthFailure.UserCancelled)) {
+            f.recovery(WebAuthDriver { WebAuthResult.Failure(failure) },onInvalidCredentials={ cleared++ }).recover({credential},ua)
+        }
+        assertEquals(2,cleared)
+
+        val started=CompletableDeferred<Unit>();val finish=CompletableDeferred<Unit>()
+        val recovery=f.recovery(WebAuthDriver { started.complete(Unit);finish.await();WebAuthResult.Failure(AuthFailure.InvalidCredentials) },onInvalidCredentials={ cleared++ })
+        val task=async { recovery.recover({credential},ua) }
+        started.await();f.sessions.observe(SecretValue.of("fresh"));finish.complete(Unit)
+        assertEquals(ReminderSourceResult.NeedsLogin,task.await())
+        assertEquals(2,cleared)
     }
     @Test fun logoutAfterCredentialReadCannotRestoreOldSession()=runBlocking {
         val f=Fixture();val read=CompletableDeferred<Unit>();val finish=CompletableDeferred<Unit>()

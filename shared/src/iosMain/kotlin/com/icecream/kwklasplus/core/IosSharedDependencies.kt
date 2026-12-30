@@ -9,6 +9,7 @@ import com.icecream.kwklasplus.core.academic.KlasCalendarEventNormalizer
 import com.icecream.kwklasplus.core.academic.TimetableRepository
 import com.icecream.kwklasplus.core.attendance.AttendanceRepository
 import com.icecream.kwklasplus.core.auth.CredentialStore
+import com.icecream.kwklasplus.core.auth.SerializedCredentialStore
 import com.icecream.kwklasplus.core.auth.IosCredentialStore
 import com.icecream.kwklasplus.core.auth.IosHttpAuthDriver
 import com.icecream.kwklasplus.core.auth.KlasAuthRepository
@@ -222,8 +223,13 @@ class IosSharedDependencies(
         IosAppLockStore(defaults, appLockSecretStore, appLockCredentialCodec)
     }
 
-    val credentialStore: CredentialStore by lazy {
-        IosCredentialStore(secureStore, defaults)
+    val credentialStore: CredentialStore get() = serializedCredentials
+    private val serializedCredentials by lazy {
+        SerializedCredentialStore(
+            IosCredentialStore(secureStore, defaults),
+            mutationGuard = if (secureStoreOverride != null || cookieStoreOverride != null) null
+            else com.icecream.kwklasplus.core.session.IosSessionMutationGuard(),
+        )
     }
 
     val prepareCredentialUseCase by lazy {
@@ -280,13 +286,17 @@ class IosSharedDependencies(
         IosHttpAuthDriver(tokenEncryptor, IosPlatformUserAgent.current())
 
     fun reminderSessionRecovery(tokenEncryptor: LoginTokenEncryptor) =
-        com.icecream.kwklasplus.core.notification.ReminderSessionRecovery(sessionLeaseGateway, httpAuthDriver(tokenEncryptor), sessionCoordinator)
+        com.icecream.kwklasplus.core.notification.ReminderSessionRecovery(
+            sessionLeaseGateway, httpAuthDriver(tokenEncryptor), sessionCoordinator,
+            onInvalidCredentials = { serializedCredentials.clearPasswordIfMatches(it) },
+        )
 
     fun calendarSync(tokenEncryptor: LoginTokenEncryptor) = CalendarSyncUseCase(
         sessionLeaseGateway,
         httpAuthDriver(tokenEncryptor),
         calendarRepository,
         sessionCoordinator,
+        onInvalidCredentials = { serializedCredentials.clearPasswordIfMatches(it) },
     )
 
     fun loginUseCase(webAuthDriver: WebAuthDriver) = LoginUseCase(

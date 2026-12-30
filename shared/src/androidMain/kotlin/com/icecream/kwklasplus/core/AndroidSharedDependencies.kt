@@ -6,6 +6,7 @@ import android.webkit.WebSettings
 import com.icecream.kwklasplus.core.auth.AndroidCredentialStore
 import com.icecream.kwklasplus.core.auth.AndroidHttpAuthDriver
 import com.icecream.kwklasplus.core.auth.CredentialStore
+import com.icecream.kwklasplus.core.auth.SerializedCredentialStore
 import com.icecream.kwklasplus.core.auth.KlasAuthRepository
 import com.icecream.kwklasplus.core.auth.LoginUseCase
 import com.icecream.kwklasplus.core.auth.PrepareCredentialUseCase
@@ -65,10 +66,14 @@ class AndroidSharedDependencies(
     val calendarSync by lazy {
         com.icecream.kwklasplus.core.academic.CalendarSyncUseCase(
             network.sessionLeaseGateway, httpAuthDriver(), network.calendarRepository, sessionCoordinator,
+            onInvalidCredentials = { serializedCredentials.clearPasswordIfMatches(it) },
         )
     }
     val reminderSessionRecovery by lazy {
-        com.icecream.kwklasplus.core.notification.ReminderSessionRecovery(network.sessionLeaseGateway, httpAuthDriver(), sessionCoordinator)
+        com.icecream.kwklasplus.core.notification.ReminderSessionRecovery(
+            network.sessionLeaseGateway, httpAuthDriver(), sessionCoordinator,
+            onInvalidCredentials = { serializedCredentials.clearPasswordIfMatches(it) },
+        )
     }
     val reminderSource by lazy {
         com.icecream.kwklasplus.core.notification.AcademicReminderSource(
@@ -111,13 +116,14 @@ class AndroidSharedDependencies(
     val secureStoreMigrator by lazy {
         SecureStoreMigrator(legacySecretSource, secureStore)
     }
-    val credentialStore: CredentialStore by lazy {
-        AndroidCredentialStore(
+    val credentialStore: CredentialStore get() = serializedCredentials
+    private val serializedCredentials by lazy {
+        SerializedCredentialStore(AndroidCredentialStore(
             preferences,
             secureStore,
             secureStoreMigrator,
             legacySecretSource,
-        )
+        ))
     }
     val prepareCredentialUseCase by lazy {
         PrepareCredentialUseCase(authRepository, credentialStore)
