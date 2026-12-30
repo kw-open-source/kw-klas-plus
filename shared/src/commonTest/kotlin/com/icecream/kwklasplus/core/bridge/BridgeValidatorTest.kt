@@ -78,6 +78,27 @@ class BridgeValidatorTest {
     }
 
     @Test
+    fun evaluteKlasScriptIsRestrictedToProductOriginAndMainFrame() {
+        val command = request("evaluteKLASScript", BridgeValue.Text("appModule.goLctrum('2026,1','SUBJ');"))
+        assertIs<BridgeValidationResult.Accepted>(validator.validate(command, context(BridgeSurface.LECTURE)))
+        assertIs<BridgeValidationResult.Accepted>(
+            validator.validate(command, context(BridgeSurface.LECTURE, origin = KlasUrls.KLAS_PLUS_BASE)),
+        )
+        assertEquals(
+            BridgeValidationResult.Rejected(BridgeRejection.UNTRUSTED_ORIGIN),
+            validator.validate(command, context(BridgeSurface.LECTURE, origin = "https://klas.kw.ac.kr")),
+        )
+        assertEquals(
+            BridgeValidationResult.Rejected(BridgeRejection.UNTRUSTED_ORIGIN),
+            validator.validate(command, context(BridgeSurface.LECTURE, origin = "https://evil.example")),
+        )
+        assertEquals(
+            BridgeValidationResult.Rejected(BridgeRejection.NOT_MAIN_FRAME),
+            validator.validate(command, context(BridgeSurface.LECTURE, isMainFrame = false)),
+        )
+    }
+
+    @Test
     fun timetableImageSharingIsOnlyAvailableToTheProductHomeFrame() {
         val command = request("shareTimetableImage")
         assertIs<BridgeValidationResult.Accepted>(validator.validate(command, context(BridgeSurface.HOME)))
