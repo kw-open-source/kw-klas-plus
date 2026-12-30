@@ -100,7 +100,7 @@ private struct OnboardingContent: View {
             title: "지금 필요한 정보와 남은 할 일을 한눈에",
             description: "내 시간표에 맞춰 필요한 정보를 띄워주고, 남은 할 일까지 한 눈에 확인해보세요.",
             glowOffset: UnitPoint(x: 0.50, y: 0.24),
-            glowColor: Color(light: 0xE66A86, dark: 0xC43B5E)
+            glowColor: Color(light: 0xFF9FB3, dark: 0xC43B5E)
         ),
         OnboardingSlide(
             id: 1,
@@ -124,7 +124,7 @@ private struct OnboardingContent: View {
             title: "복잡한 메뉴를 검색과 즐겨찾기로",
             description: "새롭게 디자인된 성적 조회, 강의계획서 등 모든 KLAS 메뉴를 쉽게 찾아보세요.",
             glowOffset: UnitPoint(x: 0.74, y: 0.30),
-            glowColor: Color(light: 0xD96B8C, dark: 0x99284E)
+            glowColor: Color(light: 0xFFA8AF, dark: 0x99284E)
         ),
         OnboardingSlide(
             id: 4,
@@ -276,7 +276,7 @@ private struct OnboardingContent: View {
                     ],
                     center: slides[page].glowOffset,
                     startRadius: 16,
-                    endRadius: 270
+                    endRadius: colorScheme == .dark ? 270 : 235
                 )
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: page)
             }

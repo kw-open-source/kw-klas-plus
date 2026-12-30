@@ -166,7 +166,7 @@ internal fun LoginFunnelScreen(
     }
     val funnelCardColor = if (isSystemInDarkTheme()) Color(0xFF23252B) else Color(0xFFF6EFF1)
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .funnelGlow()
+        .funnelGlow(blush = !isSystemInDarkTheme())
         .semantics { testTagsAsResourceId = true }.testTag("login_form")
         .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         val compact = isLoginInput && maxHeight < 480.dp
@@ -201,7 +201,7 @@ internal fun LoginFunnelScreen(
                     if (step != LoginFunnelStep.Complete) {
                         Text(
                             text = "$stepNumber / 3",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -268,15 +268,9 @@ internal fun LoginFunnelScreen(
                             RecoveryLink("학번이 생각나지 않나요?", onFindId)
                         }
                         LoginFunnelStep.Password -> {
-                            Text(
-                                text = if (compact) "KLAS 비밀번호를 입력해 주세요" else "KLAS 비밀번호를\n입력해 주세요",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
                             val focusRequester = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focusRequester.requestFocus() }
-                            Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
+                            val spacing = if (compact) 6.dp else 12.dp
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -297,7 +291,7 @@ internal fun LoginFunnelScreen(
                                     text = state.studentId,
                                     modifier = Modifier.alignByBaseline(),
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 14.sp,
+                                        fontSize = 15.sp,
                                         lineHeight = 18.sp,
                                         fontFeatureSettings = "tnum",
                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -313,9 +307,9 @@ internal fun LoginFunnelScreen(
                                     text = "변경",
                                     modifier = Modifier.alignByBaseline(),
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 16.sp,
-                                        platformStyle = PlatformTextStyle(includeFontPadding = true),
+                                        fontSize = 15.sp,
+                                        lineHeight = 18.sp,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
                                         lineHeightStyle = LineHeightStyle(
                                             alignment = LineHeightStyle.Alignment.Center,
                                             trim = LineHeightStyle.Trim.Both,
@@ -325,7 +319,14 @@ internal fun LoginFunnelScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
-                            Spacer(Modifier.height(if (compact) 6.dp else 16.dp))
+                            Spacer(Modifier.height(spacing))
+                            Text(
+                                text = if (compact) "KLAS 비밀번호를 입력해 주세요" else "KLAS 비밀번호를\n입력해 주세요",
+                                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Spacer(Modifier.height(spacing))
                             var revealed by remember { mutableStateOf(false) }
                             LaunchedEffect(authenticating) { if (authenticating) revealed = false }
                             val shake = remember { Animatable(0f) }
@@ -505,6 +506,8 @@ internal fun LoginFunnelScreen(
                                 LoginFunnelStep.Complete -> "홈으로 가기"
                                 LoginFunnelStep.Authenticating -> "KLAS 인증 중…"
                             },
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -533,9 +536,9 @@ internal fun LoginFunnelScreen(
 
 @Composable
 private fun FunnelHeading(title: String, description: String, compact: Boolean = false) {
-    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+    Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 25.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
     Spacer(Modifier.height(8.dp))
-    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(description, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(if (compact) 8.dp else 24.dp))
 }
 
@@ -600,7 +603,7 @@ private fun LoginTermsFooter(
     }
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp, textAlign = TextAlign.Center),
+        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp, letterSpacing = 0.sp, textAlign = TextAlign.Center),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
@@ -634,7 +637,7 @@ private fun LoginSecurityInfo() {
         Spacer(Modifier.size(6.dp))
         Text(
             text = "로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›",
-            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp, textAlign = TextAlign.Center),
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp, letterSpacing = 0.sp, textAlign = TextAlign.Center),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -681,7 +684,7 @@ private fun SetupCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         trailing()
@@ -697,7 +700,7 @@ private fun RecoveryLink(title: String, onClick: () -> Unit) {
         contentPadding = PaddingValues(horizontal = 8.dp),
         modifier = Modifier.height(40.dp),
     ) {
-        Text(title, color = tint, style = MaterialTheme.typography.bodyMedium)
+        Text(title, color = tint, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
         Spacer(Modifier.size(4.dp))
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tint, modifier = Modifier.size(18.dp))
     }
@@ -708,7 +711,7 @@ private fun RecoveryLink(title: String, onClick: () -> Unit) {
 internal fun CompletionLoadingContent() {
     CompletionCheck()
     Spacer(Modifier.height(24.dp))
-    Text("모든 준비가 끝났어요", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+    Text("모든 준비가 끝났어요", style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 25.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
     Spacer(Modifier.height(8.dp))
     Text("홈 피드를 불러오고 있어요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(16.dp))

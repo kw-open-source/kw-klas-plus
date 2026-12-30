@@ -147,7 +147,7 @@ struct LoginFunnelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             if state.step != .complete {
-                ZStack(alignment: .top) { KlasTheme.background.ignoresSafeArea(); FunnelGlow() }
+                ZStack(alignment: .top) { KlasTheme.background.ignoresSafeArea(); FunnelGlow(login: true) }
             }
         }
         .overlay {
@@ -501,7 +501,7 @@ struct LoginFunnelView: View {
         case .library: "person.text.rectangle"
         case .appLock: "lock.shield"
         case .notifications: "bell.badge"
-        case .agreements: "lock.shield.fill"
+        case .agreements: "slider.horizontal.3"
         case .complete: "checkmark.circle"
         }
     }

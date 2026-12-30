@@ -117,7 +117,7 @@ private val onboardingSlides = listOf(
         description = "내 시간표에 맞춰 필요한 정보를 띄워주고, 남은 할 일까지 한 눈에 확인해보세요.",
         glowX = 0.50f,
         glowY = 0.24f,
-        lightGlow = Color(0xFFE66A86),
+        lightGlow = Color(0xFFFF9FB3),
         darkGlow = Color(0xFFC43B5E),
     ),
     OnboardingSlide(
@@ -147,7 +147,7 @@ private val onboardingSlides = listOf(
         description = "새롭게 디자인된 성적 조회, 강의계획서 등 모든 KLAS 메뉴를 쉽게 찾아보세요.",
         glowX = 0.74f,
         glowY = 0.30f,
-        lightGlow = Color(0xFFD96B8C),
+        lightGlow = Color(0xFFFFA8AF),
         darkGlow = Color(0xFF99284E),
     ),
     OnboardingSlide(
@@ -214,10 +214,14 @@ internal fun OnboardingContent(
             .background(MaterialTheme.colorScheme.background)
             .drawBehind {
                 val fadeHeight = minOf(size.height * 0.45f, 360.dp.toPx())
-                val tint = if (isDark) Color(0xFF521728) else Color(0xFFE2A9B8)
-                drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0f)), endY = fadeHeight))
+                val background = if (isDark) {
+                    Brush.verticalGradient(listOf(Color(0xFF521728), Color(0x00521728)), endY = fadeHeight)
+                } else {
+                    Brush.verticalGradient(listOf(Color(0xFFFFF8F9), Color(0xFFF7DCE2), Color(0xFFE2A9B8)))
+                }
+                drawRect(background)
                 val center = Offset(size.width * animatedGlowX, fadeHeight * animatedGlowY)
-                val radius = fadeHeight * 0.7f
+                val radius = if (isDark) fadeHeight * 0.7f else minOf(fadeHeight * 0.7f, 235.dp.toPx())
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -279,16 +283,16 @@ internal fun OnboardingContent(
                             modifier = copyModifier,
                             text = slide.title,
                             color = ink,
-                            fontSize = 24.sp,
+                            fontSize = 22.sp,
                             letterSpacing = (-0.5).sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            style = compactStyle(lineHeight = 31.sp),
+                            fontWeight = FontWeight.Bold,
+                            style = compactStyle(lineHeight = 28.sp),
                         )
                         Text(
                             modifier = copyModifier,
                             text = slide.description,
                             color = ink.copy(alpha = 0.78f),
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             style = compactStyle(lineHeight = 21.sp),
                         )
                     },
@@ -378,7 +382,7 @@ internal fun OnboardingContent(
                 ) {
                     Text(
                         text = "KLAS 계정으로 시작하기",
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.width(8.dp))

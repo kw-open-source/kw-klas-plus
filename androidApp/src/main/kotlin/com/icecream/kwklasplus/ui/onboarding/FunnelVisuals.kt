@@ -31,23 +31,24 @@ internal fun FunnelGlow(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun Modifier.funnelGlow(): Modifier {
-    val primary = MaterialTheme.colorScheme.primary
+internal fun Modifier.funnelGlow(blush: Boolean = false): Modifier {
+    val primary = if (blush) Color(0xFFFFA6BA) else MaterialTheme.colorScheme.primary
+    val secondary = if (blush) Color(0xFFFFC7AD).copy(alpha = 0.18f) else Color.Cyan.copy(alpha = 0.10f)
     val drift = if (ValueAnimator.areAnimatorsEnabled()) {
         val transition = rememberInfiniteTransition(label = "funnel-glow")
         val value by transition.animateFloat(-0.18f, 0.18f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow-drift")
         value
     } else 0f
     return drawBehind {
-        val fadeHeight = minOf(size.height * 0.45f, 300.dp.toPx())
-        drawRect(Brush.verticalGradient(listOf(primary.copy(alpha = 0.12f), Color.Transparent), endY = fadeHeight))
+        val fadeHeight = minOf(size.height * 0.45f, if (blush) 230.dp.toPx() else 300.dp.toPx())
+        drawRect(Brush.verticalGradient(listOf(primary.copy(alpha = 0.12f), primary.copy(alpha = 0f)), endY = fadeHeight))
         val radius = size.width * 0.7f
         if (radius <= 0f || fadeHeight <= 0f) return@drawBehind
         scale(scaleX = 1f, scaleY = fadeHeight / radius, pivot = Offset.Zero) {
             val center = Offset(size.width * (0.3f + drift), 0f)
-            drawCircle(Brush.radialGradient(listOf(primary.copy(alpha = 0.18f), Color.Transparent), center, radius), radius, center)
+            drawCircle(Brush.radialGradient(listOf(primary.copy(alpha = 0.18f), primary.copy(alpha = 0f)), center, radius), radius, center)
             val other = Offset(size.width * (0.85f - drift), radius * 0.15f)
-            drawCircle(Brush.radialGradient(listOf(Color.Cyan.copy(alpha = 0.10f), Color.Transparent), other, size.width * 0.5f), size.width * 0.5f, other)
+            drawCircle(Brush.radialGradient(listOf(secondary, secondary.copy(alpha = 0f)), other, size.width * 0.5f), size.width * 0.5f, other)
         }
     }
 }
@@ -60,7 +61,7 @@ internal fun FunnelIllustration(artwork: FunnelArtwork, modifier: Modifier = Mod
         FunnelArtwork.Library -> Icons.Outlined.Badge
         FunnelArtwork.Lock -> Icons.Outlined.Lock
         FunnelArtwork.Notification -> Icons.Outlined.NotificationsActive
-        FunnelArtwork.Agreement -> Icons.Outlined.FactCheck
+        FunnelArtwork.Agreement -> Icons.Outlined.Tune
     }
     if (plain) {
         Box(modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.CenterStart) {
