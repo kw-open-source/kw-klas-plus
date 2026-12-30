@@ -24,6 +24,7 @@ import platform.Foundation.NSCalendarUnitYear
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSLocale
+import platform.Foundation.NSLock
 import platform.Foundation.NSTimeZone
 import platform.Foundation.localTimeZone
 import platform.Foundation.timeIntervalSince1970
@@ -43,8 +44,20 @@ class IosAcademicWidgets(
     private val syncMonthsCount: Int = 6,
 ) {
     private val syncMutex = Mutex()
+    private val stateLock = NSLock()
 
-    fun snapshot(): AcademicWidgetSnapshot? {
+    private inline fun <T> withStateLock(block: () -> T): T {
+        stateLock.lock()
+        return try {
+            block()
+        } finally {
+            stateLock.unlock()
+        }
+    }
+
+    fun snapshot(): AcademicWidgetSnapshot? = withStateLock { snapshotLocked() }
+
+    private fun snapshotLocked(): AcademicWidgetSnapshot? {
         val owner = owner()
         val term = identityTerm()
         val display = store.read() ?: return null
@@ -54,23 +67,33 @@ class IosAcademicWidgets(
 
     fun recordTimetable(term: String, entries: List<TimetableEntry>) {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) return
-        refreshIdentity()
-        val owner = owner()
-        if (owner.isBlank() || identityTerm() != term) return
-        val previous = snapshot() ?: AcademicWidgetSnapshot(owner, term)
-        val sorted = entries.distinct().sortedWith(
-            compareBy({ it.day }, { AcademicWidgetPolicy.minutes(it.startTime) }, { it.subj }),
-        )
-        persist(previous.copy(timetable = sorted, timetableFetchedAt = currentMillis()))
+        val reloaded = withStateLock {
+            var changed = refreshIdentityLocked()
+            val owner = owner()
+            if (owner.isBlank() || identityTerm() != term) return@withStateLock changed
+            val previous = snapshotLocked() ?: AcademicWidgetSnapshot(owner, term)
+            val sorted = entries.distinct().sortedWith(
+                compareBy({ it.day }, { AcademicWidgetPolicy.minutes(it.startTime) }, { it.subj }),
+            )
+            store.write(AcademicWidgetDisplayFactory.from(previous.copy(timetable = sorted, timetableFetchedAt = currentMillis())))
+            changed = true
+            changed
+        }
+        if (reloaded) reloader?.reload()
     }
 
     fun recordDeadlines(term: String, deadlines: List<AcademicWidgetDeadline>) {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) return
-        refreshIdentity()
-        val owner = owner()
-        if (owner.isBlank() || identityTerm() != term) return
-        val previous = snapshot() ?: AcademicWidgetSnapshot(owner, term)
-        persist(AcademicWidgetSnapshotPolicy.applyDeadlines(previous, deadlines, currentMillis()))
+        val reloaded = withStateLock {
+            var changed = refreshIdentityLocked()
+            val owner = owner()
+            if (owner.isBlank() || identityTerm() != term) return@withStateLock changed
+            val previous = snapshotLocked() ?: AcademicWidgetSnapshot(owner, term)
+            store.write(AcademicWidgetDisplayFactory.from(AcademicWidgetSnapshotPolicy.applyDeadlines(previous, deadlines, currentMillis())))
+            changed = true
+            changed
+        }
+        if (reloaded) reloader?.reload()
     }
 
     suspend fun syncCalendar(userAgent: String): Boolean = syncMutex.withLock {
@@ -113,12 +136,19 @@ class IosAcademicWidgets(
     }
 
     fun refreshIdentity() {
+        val reloaded = withStateLock { refreshIdentityLocked() }
+        if (reloaded) reloader?.reload()
+    }
+
+    private fun refreshIdentityLocked(): Boolean {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) {
-            if (!com.icecream.kwklasplus.core.demo.DemoSession.hasSession) { store.clearDemo(); reloader?.reload(); return }
+            if (!com.icecream.kwklasplus.core.demo.DemoSession.hasSession) {
+                store.clearDemo()
+                return true
+            }
             val formatter = NSDateFormatter().apply { dateFormat = "yyyy-MM-dd"; timeZone = NSTimeZone.localTimeZone; locale = NSLocale(localeIdentifier = "en_US_POSIX") }
             store.writeDemo(AcademicWidgetDisplayFactory.from(com.icecream.kwklasplus.core.demo.DemoWidgetFixtures.snapshot(owner(), currentMillis(), formatter.stringFromDate(NSDate()))))
-            reloader?.reload()
-            return
+            return true
         }
         store.clearDemo()
         flags?.writeIdentity(
@@ -130,19 +160,28 @@ class IosAcademicWidgets(
         val previous = store.read()?.let(::snapshotFrom)
         val updated = AcademicWidgetSnapshotPolicy.forIdentity(previous, owner, term)
         if (updated == null) {
-            if (previous != null) clear()
+            if (previous != null) {
+                clearLocked()
+                return true
+            }
         } else if (previous != null && updated != previous) {
             IosDdayWidgetStore().clearAccountBound(owner)
-            persist(updated)
+            store.write(AcademicWidgetDisplayFactory.from(updated))
+            return true
         }
+        return false
     }
 
     fun clear() {
+        withStateLock { clearLocked() }
+        reloader?.reload()
+    }
+
+    private fun clearLocked() {
         store.clear()
         IosDdayWidgetStore().clearAccountBound("")
         flags?.writeIdentity(null, null)
         flags?.clearCookieSyncNeeded()
-        reloader?.reload()
     }
 
     private fun sameIdentity(
@@ -163,12 +202,11 @@ class IosAcademicWidgets(
         result: CalendarSyncResult,
         month: String,
     ) {
-        val current = snapshot() ?: AcademicWidgetSnapshot(owner, term)
-        persist(AcademicWidgetSnapshotPolicy.applyCalendar(current, result, month, currentMillis()))
-    }
-
-    private fun persist(snapshot: AcademicWidgetSnapshot) {
-        store.write(AcademicWidgetDisplayFactory.from(snapshot))
+        withStateLock {
+            val current = snapshotLocked() ?: AcademicWidgetSnapshot(owner, term)
+            val updated = AcademicWidgetSnapshotPolicy.applyCalendar(current, result, month, currentMillis())
+            store.write(AcademicWidgetDisplayFactory.from(updated))
+        }
         reloader?.reload()
     }
 
@@ -192,7 +230,7 @@ class IosAcademicWidgets(
 
     private fun owner(): String {
         val account = preferences(LegacyPreferenceKeys.KW_ID).orEmpty()
-        return if (account.isBlank()) "" else sha256Hex(account)
+        return if (account.isBlank()) "" else academicOwnerHash(account)
     }
 
     private fun identityTerm(): String = preferences(LegacyPreferenceKeys.YEAR_HAKGI).orEmpty()
@@ -222,18 +260,6 @@ class IosAcademicWidgets(
             val end = calendar.dateByAddingUnit(NSCalendarUnitDay, -1, next, 0u) ?: start
             formatter.stringFromDate(start) to formatter.stringFromDate(end)
         }
-    }
-
-    @OptIn(ExperimentalForeignApi::class)
-    private fun sha256Hex(value: String): String {
-        val input = value.encodeToByteArray()
-        val digest = UByteArray(CC_SHA256_DIGEST_LENGTH)
-        input.usePinned { pinned ->
-            digest.usePinned { out ->
-                CC_SHA256(pinned.addressOf(0), input.size.convert(), out.addressOf(0))
-            }
-        }
-        return digest.joinToString("") { it.toInt().toString(16).padStart(2, '0') }
     }
 
     companion object {
@@ -273,4 +299,16 @@ class IosAcademicWidgets(
             flags = dependencies.academicWidgetFlags,
         )
     }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+internal fun academicOwnerHash(value: String): String {
+    val input = value.encodeToByteArray()
+    val digest = UByteArray(CC_SHA256_DIGEST_LENGTH)
+    input.usePinned { pinned ->
+        digest.usePinned { out ->
+            CC_SHA256(pinned.addressOf(0), input.size.convert(), out.addressOf(0))
+        }
+    }
+    return digest.joinToString("") { it.toInt().toString(16).padStart(2, '0') }
 }
