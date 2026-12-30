@@ -118,7 +118,7 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 
 ### Web → Native 메서드
 
-현재 카탈로그는 7개 surface, 97개 명령(표의 76개 surface 메서드 + 모든 surface 공통 KlasApi 3개 × 7 = 21개)입니다. 아래 이름은 공개 계약이므로 오타처럼 보이는 `evaluteKLASScript`도 바꾸지 마세요. 정확한 인자 개수·타입은 [`LegacyBridgeCatalog`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/LegacyBridgeCatalog.kt), typed 대응은 [`BridgeMethodId`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeMethodId.kt)가 기준입니다.
+현재 카탈로그는 7개 surface, 100개 명령(표의 79개 surface 메서드 + 모든 surface 공통 KlasApi 3개 × 7 = 21개)입니다. 아래 이름은 공개 계약이므로 오타처럼 보이는 `evaluteKLASScript`도 바꾸지 마세요. 정확한 인자 개수·타입은 [`LegacyBridgeCatalog`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/LegacyBridgeCatalog.kt), typed 대응은 [`BridgeMethodId`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeMethodId.kt)가 기준입니다.
 
 | Surface | 메서드 (공통 `requestKlasApi`, `readKlasApiChunk`, `cancelKlasApi` 제외) |
 |---|---|
@@ -128,7 +128,7 @@ Android 빌드 34·iOS 빌드 2부터 WebView `nativeApp.js`의 `klasApi` 분기
 | Lecture plan | `completePageLoad`, `openPage`, `openExternalPage` |
 | Link | `takeSearchContext`, `openPage`, `openLecturePlanPage`, `openWebViewBottomSheet`, `closeWebViewBottomSheet`, `completePageLoad` |
 | Video | `completePageLoad`, `openExternalLink`, `openInKLAS`, `requestOnlineLecture`, `receivePlayerStates`, `receiveInitSpeed`, `receiveVideoData`, `receiveVideoURL`, `performHapticFeedback` |
-| Settings | `openNoticeNotificationSettings`, `completePageLoad`, `changeAppTheme`, `openYearHakgiSelectModal`, `openLibraryQRSettingsModal`, `openExternalLink`, `performHapticFeedback`, `setAppLockEnabled`, `setAppLockPassword`, `setBiometricEnabled`, `getAppLockSettings`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
+| Settings | `getSiriEnabled`, `setSiriEnabled`, `openSiriGuide`, `openNoticeNotificationSettings`, `completePageLoad`, `changeAppTheme`, `openYearHakgiSelectModal`, `openLibraryQRSettingsModal`, `openExternalLink`, `performHapticFeedback`, `setAppLockEnabled`, `setAppLockPassword`, `setBiometricEnabled`, `getAppLockSettings`, `getNotificationCapabilities`, `openDeadlineNotificationSettings`, `getDeadlineNotificationState`, `setDeadlineNotificationsEnabled` |
 
 ### Native → Web callback
 
@@ -227,3 +227,13 @@ Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목�
 - 알림 설정 시도 ID는 프로세스 내에서 단조 증가하며 데모 요청은 음수로 구분합니다. 이전 데모에서 늦게 도착한 결과가 다음 데모의 권한 요청을 완료할 수 없습니다.
 - Android 인증 다운로드는 최초 학교 HTTPS 주소를 검증한 뒤 시스템 DownloadManager에 맡긴다. 리디렉션 시 최초 쿠키가 다른 호스트에 전달될 수 있다. 다운로드, 세션, 브리지의 위협 및 회귀 검증과 롤백은 [ADR-020](adr/ADR-020-session-and-webview-boundaries.md)에 기록한다.
 - Android 강의 백그라운드 재생은 `mediaPlayback` 타입 `LecturePlaybackService`와 `MediaSession` 기반 미디어 컨트롤을 사용하며, 앱 잠금이 켜져 있으면 `VISIBILITY_PRIVATE`와 일반 `publicVersion`으로 잠금화면 과목·강의명을 숨긴다. iOS 단일 `klasHolder` 플레이어는 기존 Bridge v1의 최상위 프레임 제한을 유지하고, 서브프레임 제어용 내부 채널 `klasEmbeddedPlayer`는 `!isMainFrame`·`https://*.kw.ac.kr`·읽기 전용 상태 이벤트(`frameReady`, `playerStates`)와 `klas.kw.ac.kr` 최상위 프레임의 `duplicateWindow`만 수락한다. 세부 결정과 롤백은 [ADR-001](adr/ADR-001-ios-player-pip.md)을 따른다.
+
+## iOS Siri 및 단축어
+
+[ADR-022](adr/ADR-022-ios-siri-academic-queries.md)에 따라 iOS 앱의 시간표·학사일정·할 일은 기기 잠금 해제 후 앱 잠금과 독립적으로 음성·화면에 표시될 수 있다. 자동화·연결 기기와 주변 사람에게 정보가 노출될 수 있어 온보딩과 설정에 안내한다. 앱 전용 UserDefaults의 `siri_academic_enabled_v1`은 키가 없으면 켜짐이며 로그아웃 뒤에도 끄기 선택을 유지한다. 데모에서는 지원하지 않는다. 끄면 모든 Intent의 결과를 제한하고 별도 할 일 캐시, 요청 표식 `siri_work_ticket_v1`, CoreSpotlight 색인을 즉시 지운다. 기존 위젯 데이터는 유지한다.
+
+Bridge v1 Settings에서 KLAS+ 최상위 프레임에만 `getSiriEnabled()`와 `setSiriEnabled(enabled: Boolean)`을 추가한다. 두 메서드는 저장 상태 Boolean을 반환한다. 같은 범위의 `openSiriGuide()`는 인자 없이 켜진 상태에서만 안내 시트를 열며 설정과 색인을 변경하거나 학사정보를 반환하지 않는다. iOS에서만 구현하며 구버전·Android로 fallback하지 않는다. 설정 전환은 시스템 Siri 권한이나 Apple Intelligence 설정을 변경하지 않는다.
+
+iOS 16 이상은 `AppShortcutsProvider` 6개 인텐트와 `ReturnsValue<String>` 요약을 제공하며 `Info.plist`의 `INAlternativeAppNames`로 한국어 발음 변형을 등록한다. iOS 27.0 이상은 Apple 공식 `.calendar` Assistant Schema(`@AppEntity(schema: .calendar.calendar)`, `@AppEntity(schema: .calendar.event)`, `@AppIntent(schema: .system.open)`)와 `IndexedEntity`를 추가해 시간표 수업(교수명 제외, 강의실만)과 학교 학사일정(`kind == "학사일정"`)을 `CSSearchableIndex(name: "com.icecream.kwklasplus.academic", protectionClass: .complete)`에 색인한다. EventKit(기본 캘린더 앱)에는 기록하지 않으며, `hideInSpotlight = true`로 Spotlight 검색창 직접 노출을 숨기고 Siri·Apple Intelligence 개인 맥락 용도로만 제공한다. 색인 ID는 계정별로 구분되는 불투명 해시(`cls_*`, `acd_*`)를 쓰고 각 `CSSearchableItem`에 원본 조회 + 24시간의 `expirationDate`를 설정한다. Siri OFF·로그아웃·초기화·데모 진입·계정/학기 변경 시 `siri_index_generation_v1`을 증가시키고 `siri_spotlight_pending_purge_v1`을 영속화한 뒤 3단계 삭제(`deleteAppEntities` 2종 + `deleteAllSearchableItems`)를 각각 독립 처리하며, 모두 성공하기 전에는 신규 색인을 차단하고 앱 시작·포그라운드 복귀·기기 잠금 해제 시 미완료 삭제와 24시간 만료를 재확인한다. 색인 전·후에는 `AcademicIndexContext(owner, term, generation, enabled, isDemo)`를 이중 검증해 계정 전환 중 이전 계정 색인이 남지 않게 한다. iOS 27.3 프리뷰 `ToolIntent`는 App Store 비활성 및 `AppShortcuts` 대체 동작 때문에 보류한다.
+
+위젯 표시 v1의 일정에 `kind`를 선택적으로 추가한다. 구버전의 유형 미확인 일정은 Siri에서 안내·색인하지 않는다. 시간표·학사일정은 기존 owner 표식과 계정·학기를 확인한다. 할 일은 전체 성공한 홈 조회에서 파생한 과목·종류·마감과 계정 대조값·학기·요청 표식·조회 시각만 앱 Caches의 `academic_work_v1.json`에 complete 보호로 원자적으로 기록하며, 위젯 표시 캐시 존재에 의존하지 않고 30분 이후 응답을 막으며 다음 갱신·로그아웃·끄기 때 폐기한다. 신규 인증, 세션 변경, 전송, 로그 기록을 Intent에서 수행하지 않는다.
