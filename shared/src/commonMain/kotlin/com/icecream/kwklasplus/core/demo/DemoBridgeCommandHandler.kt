@@ -16,6 +16,7 @@ class DemoBridgeCommandHandler(private val fallback: BridgeCommandHandler, priva
         if (!DemoSession.active) return fallback.handle(command)
         val method = command.method.name
         when (method) {
+            "getSiriEnabled", "setSiriEnabled", "openSiriGuide" -> return BridgeHandlerResult.Failure(BridgeErrorCode.UNKNOWN_METHOD)
             "openLibraryQRSettingsModal" -> present("window.dispatchEvent(new CustomEvent('klas-demo-settings',{detail:{type:'library'}}));")
             "evaluteKLASScript" -> {
                 val script = (command.arguments.firstOrNull() as? BridgeValue.Text)?.value.orEmpty()

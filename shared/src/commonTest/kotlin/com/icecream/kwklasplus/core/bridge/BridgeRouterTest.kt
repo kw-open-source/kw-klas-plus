@@ -107,9 +107,9 @@ class BridgeRouterTest {
             }
         }
 
-        assertEquals(97, received.size)
-        assertEquals(97, received.distinct().size)
-        assertEquals(97, BridgeMethodId.entries.size)
+        assertEquals(100, received.size)
+        assertEquals(100, received.distinct().size)
+        assertEquals(100, BridgeMethodId.entries.size)
     }
 
     private fun request(method: String, vararg arguments: BridgeValue) = BridgeRequest(

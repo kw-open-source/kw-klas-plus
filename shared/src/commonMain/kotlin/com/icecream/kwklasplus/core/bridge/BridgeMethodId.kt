@@ -68,6 +68,9 @@ enum class BridgeMethodId(
     SETTINGS_SET_APP_LOCK_PASSWORD(BridgeSurface.SETTINGS, "setAppLockPassword"),
     SETTINGS_SET_BIOMETRIC_ENABLED(BridgeSurface.SETTINGS, "setBiometricEnabled"),
     SETTINGS_GET_APP_LOCK_SETTINGS(BridgeSurface.SETTINGS, "getAppLockSettings"),
+    SETTINGS_OPEN_SIRI_GUIDE(BridgeSurface.SETTINGS, "openSiriGuide"),
+    SETTINGS_GET_SIRI_ENABLED(BridgeSurface.SETTINGS, "getSiriEnabled"),
+    SETTINGS_SET_SIRI_ENABLED(BridgeSurface.SETTINGS, "setSiriEnabled"),
 
     VIDEO_COMPLETE_PAGE_LOAD(BridgeSurface.VIDEO, "completePageLoad"),
     VIDEO_OPEN_EXTERNAL_LINK(BridgeSurface.VIDEO, "openExternalLink"),

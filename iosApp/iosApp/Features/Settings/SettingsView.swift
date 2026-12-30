@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class SettingsScreenModel: ObservableObject {
     @Published var showNotices = false
+    @Published var siriSheet: SiriConnectionSheet.Mode?
     let holder: WebViewHolder
     let coordinator: HomeCoordinator
     let appLock: AppLockController
@@ -150,6 +151,31 @@ final class SettingsHostAdapter: SettingsBridgeHost {
         Task { @MainActor in model?.setBiometricEnabled(enabled: enabled) }
     }
 
+    func openSiriGuide() {
+        Task { @MainActor in
+            guard self.getSiriEnabled(), self.model?.siriSheet == nil else { return }
+            self.model?.siriSheet = .guide
+        }
+    }
+
+    func getSiriEnabled() -> Bool { IosAcademicQueries.shared.enabled() }
+
+    func setSiriEnabled(enabled: Bool) -> Bool {
+        let previous = getSiriEnabled()
+        let saved = IosAcademicQueries.shared.setEnabled(value: enabled)
+        if saved {
+            AcademicSpotlightIndexer.shared.scheduleReindex()
+        } else {
+            AcademicSpotlightIndexer.shared.clear()
+        }
+        if saved && !previous {
+            Task { @MainActor in
+                if self.getSiriEnabled() { self.model?.siriSheet = .connected }
+            }
+        }
+        return saved
+    }
+
     func getAppLockSettings() -> String {
         store?.currentSettings().toLegacyJson()
             ?? "{\"enabled\":false,\"biometric\":false,\"hasPassword\":false}"
@@ -173,5 +199,6 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("settings_view")
         .sheet(isPresented: $model.showNotices) { NoticeSettingsView() }
+        .sheet(item: $model.siriSheet) { SiriConnectionSheet(mode: $0) }
     }
 }
