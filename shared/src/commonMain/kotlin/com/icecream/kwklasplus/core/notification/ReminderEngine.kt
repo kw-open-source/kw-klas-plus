@@ -85,11 +85,27 @@ class ReminderEngine(
         val ticket=beginDeadlineRefresh()
         val state=snapshot()
         if(!isReady() || state.ownerHash.isBlank() || !state.deadlineEnabled)return@withLock
+        if (state.deadlineStatus == "NEEDS_LOGIN") return@withLock
+        if(!deliveryGate.canPost()) {
+            saveSuppressedStatus(ticket, "FOREGROUND_SUPPRESSED")
+            return@withLock
+        }
+        if(ReminderTime.isQuietHours(clock.nowEpochMillis())) {
+            saveSuppressedStatus(ticket, "QUIET_HOURS")
+            return@withLock
+        }
         val result=try { withTimeout(60_000) { source.deadlines(ticket.term) } } catch(cause: Exception) {
             if(cause is CancellationException && cause !is kotlinx.coroutines.TimeoutCancellationException)throw cause
             ReminderSourceResult.Retry
         }
         acceptDeadlines(ticket,result)
+    }
+    private suspend fun saveSuppressedStatus(ticket: ReminderDeadlineTicket, status: String) {
+        mutex.withLock {
+            val old=align(); val current=identity.current()
+            if(ticket.requestId!=latestDeadlineRequest || old.ownerHash!=ticket.ownerHash || old.generation!=ticket.generation || !current.ready || current.term!=ticket.term || !old.deadlineEnabled || old.revision!=ticket.revision) return@withLock
+            if (old.deadlineStatus != "NEEDS_LOGIN") save(old.copy(deadlineStatus=status))
+        }
     }
     suspend fun beginDeadlineRefresh(): ReminderDeadlineTicket = beginRefresh(false)
     suspend fun beginHomeDeadlineRefresh(): ReminderDeadlineTicket = beginRefresh(true)
@@ -115,6 +131,7 @@ class ReminderEngine(
         mutex.withLock {
             val old=align(); val current=identity.current(); val now=clock.nowEpochMillis()
             if(ticket.requestId!=(if(allowPosting) latestDeadlineRequest else latestHomeRequest) || (allowPosting && ticket.requestId<latestHomeAcceptedRequest) || old.ownerHash!=ticket.ownerHash || old.generation!=ticket.generation || !current.ready || current.term!=ticket.term || !old.deadlineEnabled || old.revision!=ticket.revision) return@withLock
+            if (old.deadlineStatus == "NEEDS_LOGIN" && (allowPosting || result !is ReminderSourceResult.Success)) return@withLock
             val status=when(result) { ReminderSourceResult.NeedsLogin ->"NEEDS_LOGIN"; ReminderSourceResult.UnverifiedSource ->"UNVERIFIED_SOURCE"; ReminderSourceResult.Retry ->"REFRESH_FAILED"; is ReminderSourceResult.Success ->"READY" }
             save(old.copy(deadlineStatus=status))
             if(result !is ReminderSourceResult.Success || now-ticket.startedAt !in 0..60_000) return@withLock

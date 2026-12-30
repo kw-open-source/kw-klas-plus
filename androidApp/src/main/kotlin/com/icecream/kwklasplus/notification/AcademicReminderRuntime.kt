@@ -59,12 +59,25 @@ class AcademicReminderRuntime(private val context: Context) {
         return realConsent.complete(attempt)
     }
     fun foreground() { if (com.icecream.kwklasplus.core.demo.DemoSession.active) return; scope.launch { runCatching { engine.snapshot();updateJobs() } } }
-    fun requestRefresh(done: () -> Unit = {}) { scope.launch { try { runCatching { updateJobs();engine.refresh() } } finally { done() } } }
+    fun requestRefresh(done: () -> Unit = {}) {
+        scope.launch {
+            try {
+                engine.refresh()
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (_: Exception) {
+                SentryTelemetry.log(TelemetryEvent.REMINDER_REFRESH_FAILED)
+            } finally {
+                runCatching { updateJobs() }
+                done()
+            }
+        }
+    }
     suspend fun logout() { try { engine.clear() } finally { context.getSystemService(JobScheduler::class.java).cancel(JOB) } }
     suspend fun updateJobs() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) return
         val state=engine.snapshot();val scheduler=context.getSystemService(JobScheduler::class.java)
-        if(engine.isReady() && state.ownerHash.isNotBlank() && state.deadlineEnabled) {
+        if(engine.isReady() && state.ownerHash.isNotBlank() && state.deadlineEnabled && state.deadlineStatus != "NEEDS_LOGIN") {
             val pending=scheduler.getPendingJob(JOB)
             if(pending==null || pending.intervalMillis!=REFRESH_INTERVAL_MILLIS || pending.flexMillis!=REFRESH_FLEX_MILLIS) {
                 val scheduled = scheduler.schedule(JobInfo.Builder(JOB,ComponentName(context,AcademicReminderJobService::class.java))
@@ -92,7 +105,11 @@ class AcademicReminderJobService: JobService() {
     private var job: Job?=null
     override fun onStartJob(params: JobParameters): Boolean {
         job=scope.launch {
-            val retry=try { appDependencies.reminders.engine.refresh();false } catch(cause: Exception) { if(cause is CancellationException)throw cause;SentryTelemetry.log(TelemetryEvent.REMINDER_REFRESH_FAILED);true }
+            val retry=try {
+                appDependencies.reminders.engine.refresh()
+                runCatching { appDependencies.reminders.updateJobs() }
+                false
+            } catch(cause: Exception) { if(cause is CancellationException)throw cause;SentryTelemetry.log(TelemetryEvent.REMINDER_REFRESH_FAILED);true }
             jobFinished(params,retry)
         };return true
     }

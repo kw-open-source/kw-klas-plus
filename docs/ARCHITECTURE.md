@@ -159,7 +159,9 @@ Android QR 출석은 Google Code Scanner를 먼저 호출합니다. 스캐너 �
 
 DEADLINE 알림은 [ADR-011](adr/ADR-011-deadline-notifications.md)을 따릅니다. 캘린더 일정 알림은 제거하며 기존 CRUD·위젯은 유지합니다. ReminderEngine은 최신 전체 조회·60초 신선도, KST 항목별 하루 한 번 claim, 새 항목 추가 안내, 계정 generation/설정 revision/최신 request 검사를 소유합니다. 홈 피드는 새 DeadlineRepository 응답만 전달하며 같은 응답의 알림 projection으로 과목·종류·건수·남은 시간을 구성합니다. 실패 시 과거 feed로 fallback하지 않습니다.
 
-Android·iOS는 KST 00:00~08:00에 발송하지 않는다. 공통 엔진과 OS 게시 adapter에서 검사하고 제한 시간 중 미게시 claim은 소비하지 않는다. 08:00 이후 다음 OS 갱신에서 최신 데이터를 다시 조회하며 고정 시각 예약은 없다.
+재로그인이 필요한 마감 알림은 야간·포그라운드 억제와 일시적인 조회 실패에도 `NEEDS_LOGIN`을 유지하고 백그라운드 예약을 중단한다. 홈에서 정상 데이터를 수신하면 예약을 재평가한다. Android 캘린더 위젯은 저장 상태와 계정 확인 후 작업을 예약하고, 재로그인이 필요하면 날짜 표시 갱신만 유지한다.
+
+Android·iOS는 KST 00:00~08:00에 발송하지 않는다. 공통 엔진은 야간 시간대이거나 앱이 포그라운드일 때 학교 서버 조회 전에 조기 종료해 상태(`QUIET_HOURS`·`FOREGROUND_SUPPRESSED`)만 기록하고 네트워크 요청을 보내지 않는다. 조회 도중 야간·포그라운드로 전환된 경우에도 공통 엔진과 OS 게시 adapter에서 재검사해 미게시 claim을 소비하지 않는다. 08:00 이후 다음 OS 갱신에서 최신 데이터를 다시 조회하며 고정 시각 예약은 없다. 백그라운드 알림·위젯 재인증에서 확정 자격증명 불일치(`InvalidCredentials`·`CredentialMismatch`)가 발생하면 세션 checkpoint가 바뀌지 않았을 때만 저장된 암호화 비밀번호를 삭제하고, `NEEDS_LOGIN` 상태에서는 사용자가 다시 로그인해 세션을 복구할 때까지 주기 백그라운드 작업을 중단한다(일시적 네트워크·서버 오류에서는 비밀번호와 주기 작업을 유지한다).
 
 홈 조회 및 재활성화/권한 허용 완료에서는 알림을 게시하지 않으며 홈 조회는 당일 claim을 소비하지 않습니다. 백그라운드 JobService/BGAppRefreshTask가 WebView 없이 Native source를 조회하고 앱이 표시되지 않을 때만 게시합니다. 홈과 background 요청 번호를 분리하고 더 최신의 검증된 홈 성공보다 오래된 background 결과를 폐기한다. Native source는 최대 4과목 병렬 조회를 사용한다. 플랫폼 상태 port를 공통 엔진에 주입하고 권한 조회·claim 저장 뒤에도 재확인합니다. 저장 중 앱을 열면 미게시 claim을 해제합니다. OS adapter가 확정 미게시(`postDetailed=false`)를 반환하면 게시 전 claims를 먼저 저장해 복구하고 현재 foreground·권한·야간 여부에 따른 상태를 기록합니다. 권한 재조회 실패 시에도 복구된 claim을 유지하며 다음 최신 조회에서 재시도합니다. 결과 불명 예외·취소는 중복 방지를 위해 claim을 유지합니다. iOS BG 요청은 기존 pending 요청이 1시간 목표보다 늦으면 앞당기고 이미 더 이른 요청은 유지해 재진입마다 실행 가능 시점을 미루지 않습니다. Debug 진단 로그는 알림 상태/권한/등록 성공 여부만 포함하며 계정·항목·본문을 출력하지 않습니다. iOS Debug 전용 KlasDeadlineDebug는 LLDB의 Objective-C runtime 호출로 갱신 함수를 수동 실행합니다. Release/Web 브리지에는 노출하지 않으며 실제 background 상태·권한·계정·claim을 유지하고 짧은 실행 시간의 만료 시 작업을 취소합니다.
 

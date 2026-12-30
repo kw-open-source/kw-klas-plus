@@ -1248,6 +1248,7 @@ class HomeActivity : AppCompatActivity() {
             if (ticket != null) {
                 try {
                     appDependencies.reminders.engine.acceptHomeDeadlines(ticket, result)
+                    appDependencies.reminders.updateJobs()
                 } catch (cause: CancellationException) {
                     throw cause
                 } catch (_: Exception) {
