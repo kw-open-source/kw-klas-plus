@@ -28,6 +28,7 @@ enum AcademicCalendarRefreshBridge {
     static func refresh() async {
         if let group = AcademicWidgetStore.appGroup, UserDefaults(suiteName: group)?.bool(forKey: "academic_widget_demo") == true {
             WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKindID.calendar)
+            WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKindID.dday)
             return
         }
         guard let refresher = sharedRefresh else { return }
@@ -48,5 +49,6 @@ enum AcademicCalendarRefreshBridge {
 final class AcademicCalendarIntentReloader: AcademicWidgetTimelineReloader {
     func reload() {
         WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKindID.calendar)
+        WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKindID.dday)
     }
 }

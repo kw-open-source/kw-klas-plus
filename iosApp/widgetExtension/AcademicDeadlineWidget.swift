@@ -114,7 +114,8 @@ enum DeadlineWidgetPolicySwift {
         }
         if let deadlines {
             let horizon = now.addingTimeInterval(48 * 3600)
-            for item in upcoming(deadlines, at: now).prefix(6) {
+            let upcomingItems = upcoming(deadlines, at: now)
+            for item in upcomingItems.prefix(6) {
                 let due = Date(timeIntervalSince1970: TimeInterval(item.dueEpochMillis) / 1000.0)
                 let under24hPoint = due.addingTimeInterval(-86_400)
                 if under24hPoint > now && under24hPoint <= horizon {
@@ -122,6 +123,24 @@ enum DeadlineWidgetPolicySwift {
                 }
                 if due > now && due <= horizon {
                     dates.append(due.addingTimeInterval(1))
+                }
+            }
+            // 잠금화면 원형 위젯의 24시간 미만 시간·분 카운트다운이 정체되지 않도록 시간 경계 엔트리를 추가한다.
+            if let mostUrgent = upcomingItems.first {
+                let due = Date(timeIntervalSince1970: TimeInterval(mostUrgent.dueEpochMillis) / 1000.0)
+                if due > now && due <= horizon {
+                    for hourOffset in 1...23 {
+                        let boundary = due.addingTimeInterval(-TimeInterval(hourOffset * 3600))
+                        if boundary > now && boundary <= horizon {
+                            dates.append(boundary)
+                        }
+                    }
+                    for minuteOffset in [45, 30, 15, 5] {
+                        let boundary = due.addingTimeInterval(-TimeInterval(minuteOffset * 60))
+                        if boundary > now && boundary <= horizon {
+                            dates.append(boundary)
+                        }
+                    }
                 }
             }
         }
@@ -465,13 +484,23 @@ struct AcademicDeadlineWidgetView: View {
 
     // MARK: - Lock Screen Accessories (iOS 16+)
 
+    @ViewBuilder
     private var lockInlineView: some View {
-        let text: String = {
-            guard placeholderText.isEmpty else { return "남은 할 일 확인" }
-            guard let first = loadedItems.first else { return "남은 할 일 없음" }
-            return "\(first.shortKindLabel) \(first.countdownText) · \(first.item.subjectName)"
-        }()
-        return Label(text, systemImage: "checklist")
+        if !placeholderText.isEmpty {
+            Label("남은 할 일 확인", systemImage: "checklist")
+        } else if let first = loadedItems.first {
+            if first.isUnder24Hours && !entry.isPreview {
+                Label {
+                    Text("\(first.shortKindLabel) \(first.dueDate, style: .timer) · \(first.item.subjectName)")
+                } icon: {
+                    Image(systemName: "checklist")
+                }
+            } else {
+                Label("\(first.shortKindLabel) \(first.countdownText) · \(first.item.subjectName)", systemImage: "checklist")
+            }
+        } else {
+            Label("남은 할 일 없음", systemImage: "checklist")
+        }
     }
 
     private var lockRectangularView: some View {
@@ -538,10 +567,18 @@ struct AcademicDeadlineWidgetView: View {
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
                     if first.isUnder24Hours {
-                        let hours = max(1, Int(first.dueDate.timeIntervalSince(entry.date) / 3600))
-                        Text("\(hours)h")
-                            .font(.system(size: 16, weight: .heavy))
-                            .monospacedDigit()
+                        let remainingSeconds = max(0, first.dueDate.timeIntervalSince(entry.date))
+                        if remainingSeconds >= 3600 {
+                            let hours = Int(remainingSeconds / 3600)
+                            Text("\(hours)h")
+                                .font(.system(size: 16, weight: .heavy))
+                                .monospacedDigit()
+                        } else {
+                            let minutes = max(1, Int(ceil(remainingSeconds / 60)))
+                            Text("\(minutes)m")
+                                .font(.system(size: 15, weight: .heavy))
+                                .monospacedDigit()
+                        }
                     } else {
                         Text(first.countdownText)
                             .font(.system(size: 14, weight: .heavy))
