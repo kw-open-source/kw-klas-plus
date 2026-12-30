@@ -23,6 +23,8 @@ internal data class WidgetBitmapKey(
                 month = if (kind == AcademicWidgetKind.CALENDAR) snapshot.month else "",
                 timetableFetchedAt = 0, calendarFetchedAt = 0,
                 calendarStatus = com.icecream.kwklasplus.core.academic.WidgetSyncStatus.READY,
+                deadlines = null, deadlinesFetchedAt = 0,
+                deadlinesStatus = com.icecream.kwklasplus.core.academic.WidgetSyncStatus.READY,
             ), date, width, height, dark, resolution)
     }
 }
