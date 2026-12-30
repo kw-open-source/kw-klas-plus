@@ -21,7 +21,7 @@
 | 항목 | 기준                                |
 |---|-----------------------------------|
 | JDK / Gradle | 21 / 9.6.1                        |
-| Kotlin / AGP / Ktor | 2.4.0 / 9.3.2 / 3.5.0             |
+| Kotlin / AGP / Ktor | 2.4.21 / 9.5.3 / 3.6.3             |
 | Android | minSdk 29, compileSdk/targetSdk 37 |
 | iOS/iPadOS | 16.0 이상, macOS와 Xcode 필요          |
 | Xcode | CI 27.3     |
