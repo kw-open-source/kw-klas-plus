@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/deadline_compact_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="15dp"
+    android:background="@drawable/widget_urgency_relaxed">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/deadline_compact_subject"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:text="남은 할 일"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false"
+            android:textColor="#E0FFFFFF"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/deadline_compact_more"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="1.5dp"
+            android:background="@drawable/widget_hero_pill"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/deadline_compact_check"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_widget_check_circle"
+            android:contentDescription="@null"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/deadline_compact_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:text="앱을 열어 확인하세요"
+        android:textSize="14.5sp"
+        android:textStyle="bold"
+        android:includeFontPadding="false"
+        android:lineSpacingMultiplier="1.08"
+        android:textColor="#FFFFFF"
+        android:maxLines="2"
+        android:ellipsize="end" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <TextView
+        android:id="@+id/deadline_compact_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="마감까지"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:includeFontPadding="false"
+        android:textColor="#D1FFFFFF"
+        android:maxLines="1" />
+
+    <TextView
+        android:id="@+id/deadline_compact_countdown"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="3dp"
+        android:text="D-0"
+        android:textSize="29sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-black"
+        android:fontFeatureSettings="tnum"
+        android:includeFontPadding="false"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="18sp"
+        android:autoSizeMaxTextSize="30sp"
+        android:autoSizeStepGranularity="2sp"
+        android:maxLines="1"
+        android:textColor="#FFFFFF" />
+
+    <Chronometer
+        android:id="@+id/deadline_compact_chronometer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="3dp"
+        android:textSize="27sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-black"
+        android:fontFeatureSettings="tnum"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="#FFFFFF"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/deadline_compact_done_sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="3dp"
+        android:text="남은 과제와 강의가 없어요"
+        android:textSize="11.5sp"
+        android:includeFontPadding="false"
+        android:textColor="#D9FFFFFF"
+        android:maxLines="2"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/deadline_compact_updated"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:textSize="9.5sp"
+        android:includeFontPadding="false"
+        android:textColor="#B8FFFFFF"
+        android:maxLines="1"
+        android:ellipsize="end" />
+</LinearLayout>

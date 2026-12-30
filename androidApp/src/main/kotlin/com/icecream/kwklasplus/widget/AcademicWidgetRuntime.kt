@@ -17,6 +17,7 @@ import java.time.YearMonth
 class AcademicWidgetRuntime(private val context: Context) {
     private val preferences = context.accountPreferences
     private val persistence = AcademicWidgetSnapshotPersistence(AndroidAcademicWidgetSnapshotStore(context))
+    val ddayStore = AndroidDdayWidgetStore(context)
     private val syncMutex = Mutex()
     private val immediateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val initialized = CompletableDeferred<Unit>()
@@ -78,9 +79,11 @@ class AcademicWidgetRuntime(private val context: Context) {
         if (updated == null) {
             snapshotCache = null
             persistence.clear()
+            ddayStore.clearAccountBound("")
             WidgetBitmapCache.clear()
             changed = changed || old != null
         } else if (old != updated) {
+            ddayStore.clearAccountBound(next.first)
             persist(updated)
             changed = true
         }
@@ -104,6 +107,19 @@ class AcademicWidgetRuntime(private val context: Context) {
         val saved = persist(old.copy(timetable = sorted, timetableFetchedAt = System.currentTimeMillis()))
         if (saved && old.timetable != sorted) render()
     }
+
+    suspend fun recordDeadlines(term: String, deadlines: List<AcademicWidgetDeadline>) = withContext(Dispatchers.Main.immediate) {
+        if (setupIncomplete()) return@withContext
+        initialized.await()
+        refreshIdentity()
+        if (identity.first.isBlank() || identity.second != term) return@withContext
+        val old = snapshot() ?: AcademicWidgetSnapshot(identity.first, term)
+        val updated = AcademicWidgetSnapshotPolicy.applyDeadlines(old, deadlines, System.currentTimeMillis())
+        val saved = persist(updated)
+        if (saved) render()
+    }
+
+    fun currentOwnerHash(): String = identity().first
 
     fun foreground() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) { render(); return }
@@ -144,12 +160,12 @@ class AcademicWidgetRuntime(private val context: Context) {
         AcademicWidgetScheduler.requestCalendar(context)
     }
 
-    suspend fun syncCalendar(): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun syncCalendar(force: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
         if (setupIncomplete()) return@withContext false
         initialized.await()
         syncMutex.withLock {
             if (setupIncomplete()) return@withLock false
-            if (!AcademicWidgets.hasCalendar(context)) return@withLock false
+            if (!force && !AcademicWidgets.hasCalendar(context) && !DdayWidgets.hasAny(context)) return@withLock false
             refreshIdentity()
             val key = identity
             val version = generation
@@ -160,11 +176,13 @@ class AcademicWidgetRuntime(private val context: Context) {
             render()
             try {
                 val credential = dependencies.credentialStore.load()
-                val result = dependencies.calendarSync.sync(
-                    credential, dependencies.secureStore.read(SecureKey.SESSION_TOKEN),
-                    KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(context)),
-                    month.atDay(1).toString(), month.atEndOfMonth().toString(),
-                )
+                val token = dependencies.secureStore.read(SecureKey.SESSION_TOKEN)
+                val ua = KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(context))
+                val monthRanges = (0L..5L).map { offset ->
+                    val ym = month.plusMonths(offset)
+                    ym.atDay(1).toString() to ym.atEndOfMonth().toString()
+                }
+                val result = dependencies.calendarSync.syncMonths(credential, token, ua, monthRanges)
                 if (setupIncomplete() || version != generation || key != identity() || month != YearMonth.now()) return@withLock false
                 when (result) {
                     is CalendarSyncResult.Success -> {
@@ -204,6 +222,7 @@ class AcademicWidgetRuntime(private val context: Context) {
         generation++
         snapshotCache = null
         persistence.clear()
+        ddayStore.clearAccountBound("")
         WidgetBitmapCache.clear()
         render()
     }

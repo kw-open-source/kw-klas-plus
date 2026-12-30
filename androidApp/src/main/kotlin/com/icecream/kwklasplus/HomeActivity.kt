@@ -192,7 +192,15 @@ class HomeActivity : AppCompatActivity() {
             !com.icecream.kwklasplus.manager.AppLockManager.isUnlocked
         ) return false
         intent.data = null
-        switchToTab("timetable", forceReload = true, widgetMode = destination.tab)
+        when (destination) {
+            com.icecream.kwklasplus.core.academic.WidgetDestination.TIMETABLE,
+            com.icecream.kwklasplus.core.academic.WidgetDestination.CALENDAR ->
+                switchToTab("timetable", forceReload = true, widgetMode = destination.tab)
+            com.icecream.kwklasplus.core.academic.WidgetDestination.DEADLINES ->
+                switchToTab("feed", forceReload = true)
+            com.icecream.kwklasplus.core.academic.WidgetDestination.DDAY ->
+                switchToTab("timetable", forceReload = true, widgetMode = "calendar")
+        }
         return true
     }
 
@@ -1249,6 +1257,13 @@ class HomeActivity : AppCompatActivity() {
         if (isCurrent() && version == deadlineRequestVersion) {
             searchSnapshot = SearchSnapshot(searchScope, term, version, searchBatches.toList())
             publishSearchData()
+            when (result) {
+                is DeadlinesResult.Success -> appDependencies.academicWidgets.recordDeadlines(term, result.widgetDeadlines)
+                is DeadlinesResult.PartialSuccess -> if (result.widgetDeadlines.isNotEmpty()) {
+                    appDependencies.academicWidgets.recordDeadlines(term, result.widgetDeadlines)
+                }
+                else -> Unit
+            }
             if (ticket != null) {
                 try {
                     appDependencies.reminders.engine.acceptHomeDeadlines(ticket, result)

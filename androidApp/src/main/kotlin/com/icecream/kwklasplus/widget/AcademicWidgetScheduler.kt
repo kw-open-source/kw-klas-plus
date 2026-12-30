@@ -17,7 +17,7 @@ object AcademicWidgetScheduler {
     private const val REFRESH_JOB = 7203
 
     fun requestCalendar(context: Context, replacePending: Boolean = false) {
-        if (!AcademicWidgets.hasCalendar(context)) return
+        if (!AcademicWidgets.hasCalendar(context) && !DdayWidgets.hasAny(context)) return
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (replacePending || scheduler.getPendingJob(REFRESH_JOB) == null) {
             scheduler.schedule(JobInfo.Builder(REFRESH_JOB, ComponentName(context, AcademicWidgetJobService::class.java))
@@ -30,7 +30,7 @@ object AcademicWidgetScheduler {
         WidgetDisplayRefresh.schedule(context)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         val component = ComponentName(context, AcademicWidgetJobService::class.java)
-        if (AcademicWidgets.hasCalendar(context)) {
+        if (AcademicWidgets.hasCalendar(context) || DdayWidgets.hasAny(context)) {
             if (scheduler.getPendingJob(CALENDAR_JOB) == null) {
                 scheduler.schedule(JobInfo.Builder(CALENDAR_JOB, component)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
