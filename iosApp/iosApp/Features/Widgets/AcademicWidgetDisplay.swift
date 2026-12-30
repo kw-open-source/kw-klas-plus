@@ -12,6 +12,34 @@ struct AcademicWidgetSubjectColor: Codable, Equatable {
     var dark: AcademicWidgetThemeColor
 }
 
+struct AcademicWidgetEvent: Codable, Equatable {
+    var id: String
+    var title: String
+    var start: String
+    var end: String
+    var color: String
+    var kind: String
+
+    init(id: String, title: String, start: String, end: String, color: String, kind: String = "") {
+        self.id = id
+        self.title = title
+        self.start = start
+        self.end = end
+        self.color = color
+        self.kind = kind
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        start = try container.decode(String.self, forKey: .start)
+        end = try container.decode(String.self, forKey: .end)
+        color = try container.decode(String.self, forKey: .color)
+        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? ""
+    }
+}
+
 struct AcademicWidgetClass: Codable, Equatable {
     var title: String
     var day: Int
@@ -21,12 +49,14 @@ struct AcademicWidgetClass: Codable, Equatable {
     var color: AcademicWidgetSubjectColor
 }
 
-struct AcademicWidgetEvent: Codable, Equatable {
+struct AcademicWidgetDeadline: Codable, Equatable, Identifiable {
     var id: String
+    var subjectId: String
+    var subjectName: String
     var title: String
-    var start: String
-    var end: String
-    var color: String
+    var kind: String
+    var startEpochMillis: Int64?
+    var dueEpochMillis: Int64
 }
 
 enum AcademicWidgetSyncStatus: String, Codable {
@@ -45,6 +75,25 @@ struct AcademicWidgetDisplay: Codable, Equatable {
     var events: [AcademicWidgetEvent]?
     var calendarFetchedAt: Int64
     var calendarStatus: AcademicWidgetSyncStatus
+    var deadlines: [AcademicWidgetDeadline]?
+    var deadlinesFetchedAt: Int64
+    var deadlinesStatus: AcademicWidgetSyncStatus
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        owner = try container.decode(String.self, forKey: .owner)
+        term = try container.decode(String.self, forKey: .term)
+        month = try container.decodeIfPresent(String.self, forKey: .month) ?? ""
+        classes = try container.decodeIfPresent([AcademicWidgetClass].self, forKey: .classes)
+        timetableFetchedAt = try container.decodeIfPresent(Int64.self, forKey: .timetableFetchedAt) ?? 0
+        events = try container.decodeIfPresent([AcademicWidgetEvent].self, forKey: .events)
+        calendarFetchedAt = try container.decodeIfPresent(Int64.self, forKey: .calendarFetchedAt) ?? 0
+        calendarStatus = try container.decodeIfPresent(AcademicWidgetSyncStatus.self, forKey: .calendarStatus) ?? .READY
+        deadlines = try container.decodeIfPresent([AcademicWidgetDeadline].self, forKey: .deadlines)
+        deadlinesFetchedAt = try container.decodeIfPresent(Int64.self, forKey: .deadlinesFetchedAt) ?? 0
+        deadlinesStatus = try container.decodeIfPresent(AcademicWidgetSyncStatus.self, forKey: .deadlinesStatus) ?? .READY
+    }
 }
 
 enum AcademicWidgetDisplayReader {

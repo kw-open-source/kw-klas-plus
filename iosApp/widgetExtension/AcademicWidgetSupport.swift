@@ -9,6 +9,43 @@ struct AcademicCalendarBar {
     let column: Int
     let span: Int
     let lane: Int
+    let startsInBar: Bool
+    let endsInBar: Bool
+}
+
+enum AcademicWidgetClassPhase {
+    case current
+    case upcoming
+    case finished
+}
+
+struct AcademicWidgetClassFocus {
+    let item: AcademicWidgetClass
+    let phase: AcademicWidgetClassPhase
+    let progress: Double?
+    let minutesUntilStart: Int
+
+    var label: String {
+        switch phase {
+        case .current: return "지금"
+        case .upcoming: return "다음 수업"
+        case .finished: return "종료"
+        }
+    }
+
+    var detail: String {
+        switch phase {
+        case .current:
+            return "\(AcademicWidgetLayoutPolicy.formattedTime(item.endTime))까지"
+        case .upcoming:
+            if minutesUntilStart >= 60 {
+                return "\(minutesUntilStart / 60)시간 \(minutesUntilStart % 60)분 남음"
+            }
+            return "\(minutesUntilStart)분 남음"
+        case .finished:
+            return AcademicWidgetLayoutPolicy.formattedTime(item.startTime)
+        }
+    }
 }
 
 enum AcademicWidgetLayoutPolicy {
@@ -64,6 +101,38 @@ enum AcademicWidgetLayoutPolicy {
             }
     }
 
+    static func focusClass(_ classes: [AcademicWidgetClass], at date: Date) -> AcademicWidgetClassFocus? {
+        guard let item = todayClasses(classes, at: date).first else { return nil }
+        let calendar = Calendar.current
+        let minute = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        let start = minutes(item.startTime)
+        let end = minutes(item.endTime)
+        if minute < start {
+            return AcademicWidgetClassFocus(
+                item: item,
+                phase: .upcoming,
+                progress: nil,
+                minutesUntilStart: max(0, start - minute)
+            )
+        }
+        if minute >= end {
+            return AcademicWidgetClassFocus(
+                item: item,
+                phase: .finished,
+                progress: nil,
+                minutesUntilStart: 0
+            )
+        }
+        let duration = max(1, end - start)
+        let ratio = min(max(Double(minute - start) / Double(duration), 0), 1)
+        return AcademicWidgetClassFocus(
+            item: item,
+            phase: .current,
+            progress: ratio,
+            minutesUntilStart: 0
+        )
+    }
+
     static func agenda(
         events: [AcademicWidgetEvent],
         today: String
@@ -114,8 +183,10 @@ enum AcademicWidgetLayoutPolicy {
             return $0.id < $1.id
         }
         for event in filtered {
-            let fromDay = max(first, String(event.start.prefix(10)))
-            let toDay = min(last, String(event.end.prefix(10)))
+            let rawStart = String(event.start.prefix(10))
+            let rawEnd = String(event.end.prefix(10))
+            let fromDay = max(first, rawStart)
+            let toDay = min(last, rawEnd)
             let from = (Int(fromDay.suffix(2)) ?? 1) - 1 + sundayOffset
             let to = (Int(toDay.suffix(2)) ?? 1) - 1 + sundayOffset
             guard to >= from else { continue }
@@ -128,13 +199,17 @@ enum AcademicWidgetLayoutPolicy {
                     lane += 1
                 }
                 occupied["\(week)-\(lane)"] = (occupied["\(week)-\(lane)"] ?? 0) | mask
+                let startsInBar = (week * 7 + column) == from && rawStart >= first
+                let endsInBar = (week * 7 + endColumn) == to && rawEnd <= last
                 bars.append(
                     AcademicCalendarBar(
                         event: event,
                         week: week,
                         column: column,
                         span: endColumn - column + 1,
-                        lane: lane
+                        lane: lane,
+                        startsInBar: startsInBar,
+                        endsInBar: endsInBar
                     )
                 )
             }
@@ -149,6 +224,40 @@ enum AcademicWidgetLayoutPolicy {
         return start
     }
 
+    static func eventShortRangeOrTime(_ event: AcademicWidgetEvent) -> String {
+        let startDate = String(event.start.prefix(10))
+        let endDate = String(event.end.prefix(10))
+        if startDate != endDate {
+            return "\(shortDate(startDate)) – \(shortDate(endDate))"
+        }
+        return eventTime(event)
+    }
+
+    static func eventSubtitle(_ event: AcademicWidgetEvent) -> String {
+        let startDate = String(event.start.prefix(10))
+        let endDate = String(event.end.prefix(10))
+        let startTime = timeOf(event.start)
+        let endTime = timeOf(event.end)
+        let timePart: String
+        if startDate != endDate {
+            timePart = "\(shortDate(startDate)) – \(shortDate(endDate))"
+        } else if startTime == "00:00" && endTime == "23:59" {
+            timePart = "종일"
+        } else if !endTime.isEmpty && endTime != startTime {
+            timePart = "\(startTime) – \(endTime)"
+        } else {
+            timePart = startTime.isEmpty ? "종일" : startTime
+        }
+        let kind = event.kind.trimmingCharacters(in: .whitespacesAndNewlines)
+        return kind.isEmpty ? timePart : "\(timePart) · \(kind)"
+    }
+
+    private static func shortDate(_ yyyyMMdd: String) -> String {
+        let parts = yyyyMMdd.split(separator: "-")
+        guard parts.count >= 3, let m = Int(parts[1]), let d = Int(parts[2]) else { return yyyyMMdd }
+        return "\(m).\(d)"
+    }
+
     private static func timeOf(_ value: String) -> String {
         guard value.count >= 16 else { return value }
         return String(value.dropFirst(11).prefix(5))
@@ -159,6 +268,10 @@ enum AcademicWidgetCopy {
     private static let korean: Locale = Locale(identifier: "ko_KR")
 
     static func monthTitle(_ date: Date) -> String {
+        formatted(date, "yyyy년 M월")
+    }
+
+    static func shortMonthTitle(_ date: Date) -> String {
         formatted(date, "M월")
     }
 
@@ -166,9 +279,18 @@ enum AcademicWidgetCopy {
         formatted(date, "M월 d일 EEEE")
     }
 
+    static func shortDate(_ date: Date) -> String {
+        formatted(date, "M/d (E)")
+    }
+
     static func updated(_ millis: Int64) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
         return "\(formatted(date, "M/d HH:mm")) 업데이트"
+    }
+
+    static func updatedTimeKorean(_ millis: Int64) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
+        return "업데이트 \(formatted(date, "a h시 mm분"))"
     }
 
     static func term(_ value: String) -> String {
@@ -214,24 +336,23 @@ enum AcademicWidgetPalette {
     }
 
     static func text(_ scheme: ColorScheme) -> Color {
-        Color(hex: scheme == .dark ? "#F7F7F8" : "#191A1C")
+        WidgetDesignTokens.textPrimary(scheme)
     }
 
     static func secondary(_ scheme: ColorScheme) -> Color {
-        Color(hex: scheme == .dark ? "#ADAEB5" : "#62646B")
+        WidgetDesignTokens.textSecondary(scheme)
     }
 
     static func sunday(_ scheme: ColorScheme) -> Color {
-        Color(hex: scheme == .dark ? "#FF858C" : "#B3353F")
+        WidgetDesignTokens.sunday(scheme)
     }
 
-    static func event(_ value: String, seed: String) -> Color {
-        if value.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil {
-            return Color(hex: value)
-        }
-        let colors = ["#895275", "#426C95", "#467D6A", "#9E633D", "#76599A"]
-        let slot = abs(seed.hashValue) % colors.count
-        return Color(hex: colors[slot])
+    static func saturday(_ scheme: ColorScheme) -> Color {
+        WidgetDesignTokens.saturday(scheme)
+    }
+
+    static func event(_ value: String, seed: String, kind: String = "", scheme: ColorScheme = .light) -> Color {
+        WidgetDesignTokens.resolveEventTone(colorHex: value, seed: seed, kind: kind, scheme: scheme).accent
     }
 
     static func fill(_ color: AcademicWidgetSubjectColor, dark: Bool) -> Color {
@@ -294,6 +415,20 @@ enum AcademicWidgetPlaceholder {
         }
     }
 
+    static func deadlines(load: AcademicWidgetStore.LoadResult) -> String {
+        switch load {
+        case .unreadable:
+            return "데이터를 열 수 없음"
+        case .missing:
+            return "앱을 열어 가져오기"
+        case .ready(let display):
+            if display.deadlines == nil {
+                return "앱을 열어 할 일을 불러와주세요"
+            }
+            return ""
+        }
+    }
+
     static func calendarStatus(_ display: AcademicWidgetDisplay, now: Date = Date()) -> String {
         let delayed = now.timeIntervalSince1970 * 1000 - Double(display.calendarFetchedAt) > 2 * 60 * 60 * 1000
         let label: String
@@ -313,14 +448,28 @@ enum AcademicWidgetTimeline {
         let calendar = Calendar.current
         if let classes {
             let mondayBased = ((calendar.component(.weekday, from: now) + 5) % 7)
-            for item in classes where item.day == mondayBased {
+            let todayItems = classes.filter { $0.day == mondayBased }
+            for item in todayItems {
                 if let start = timeToday(item.startTime, now: now, calendar: calendar),
-                   start.timeIntervalSince(now) >= 300 {
+                   start > now {
                     dates.append(start)
+                    let countdownStart = max(now, start.addingTimeInterval(-2 * 3600))
+                    var tick = countdownStart.addingTimeInterval(600)
+                    while tick < start {
+                        dates.append(tick)
+                        tick = tick.addingTimeInterval(600)
+                    }
                 }
                 if let end = timeToday(item.endTime, now: now, calendar: calendar),
-                   end.timeIntervalSince(now) >= 300 {
+                   end > now {
                     dates.append(end)
+                    if let start = timeToday(item.startTime, now: now, calendar: calendar) {
+                        var tick = max(now, start).addingTimeInterval(300)
+                        while tick < end {
+                            dates.append(tick)
+                            tick = tick.addingTimeInterval(300)
+                        }
+                    }
                 }
             }
         }
@@ -331,7 +480,7 @@ enum AcademicWidgetTimeline {
         ) {
             dates.append(midnight)
         }
-        return Array(Set(dates)).sorted()
+        return Array(Array(Set(dates)).sorted().prefix(48))
     }
 
     private static func timeToday(_ value: String, now: Date, calendar: Calendar) -> Date? {
@@ -345,13 +494,28 @@ struct AcademicWidgetStyle {
     let renderingMode: WidgetRenderingMode
 
     var isAccented: Bool { renderingMode == .accented }
-    var text: Color { isAccented ? .white : AcademicWidgetPalette.text(colorScheme) }
-    var secondary: Color { isAccented ? .white : AcademicWidgetPalette.secondary(colorScheme) }
-    var sunday: Color { isAccented ? .white : AcademicWidgetPalette.sunday(colorScheme) }
-    var todayText: Color { isAccented ? .white : AcademicWidgetPalette.background(colorScheme) }
+    var text: Color { isAccented ? .white : WidgetDesignTokens.textPrimary(colorScheme) }
+    var secondary: Color { isAccented ? .white.opacity(0.85) : WidgetDesignTokens.textSecondary(colorScheme) }
+    var muted: Color { isAccented ? .white.opacity(0.45) : WidgetDesignTokens.textMuted(colorScheme) }
+    var divider: Color { isAccented ? .white.opacity(0.25) : WidgetDesignTokens.divider(colorScheme) }
+    var sunday: Color { isAccented ? .white : WidgetDesignTokens.sunday(colorScheme) }
+    var saturday: Color { isAccented ? .white : WidgetDesignTokens.saturday(colorScheme) }
+    var brandPrimary: Color { isAccented ? .white : WidgetDesignTokens.brandPrimary(colorScheme) }
+    var brandOnPrimary: Color { isAccented ? .white : WidgetDesignTokens.brandOnPrimary(colorScheme) }
+    var brandTint: Color { isAccented ? .clear : WidgetDesignTokens.brandTint(colorScheme) }
+    var subtleContainer: Color { isAccented ? .clear : WidgetDesignTokens.subtleContainer(colorScheme) }
+    var todayColumnTint: Color { isAccented ? .clear : WidgetDesignTokens.todayColumnTint(colorScheme) }
 
-    func event(_ value: String, seed: String) -> Color {
-        isAccented ? .white : AcademicWidgetPalette.event(value, seed: seed)
+    func eventTone(_ event: AcademicWidgetEvent) -> WidgetEventToneSwift {
+        if isAccented {
+            return WidgetEventToneSwift(accent: .white, tint: .clear, text: .white)
+        }
+        return WidgetDesignTokens.resolveEventTone(
+            colorHex: event.color,
+            seed: event.id,
+            kind: event.kind,
+            scheme: colorScheme
+        )
     }
 
     func subjectInk(_ color: AcademicWidgetSubjectColor) -> Color {
@@ -363,7 +527,7 @@ struct AcademicWidgetCard: ViewModifier {
     @Environment(\.widgetRenderingMode) private var renderingMode
     let fill: Color
     let cornerRadius: CGFloat
-    var style: RoundedCornerStyle = .circular
+    var style: RoundedCornerStyle = .continuous
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: style)
@@ -383,9 +547,16 @@ struct AcademicWidgetCard: ViewModifier {
 
 struct AcademicWidgetChrome: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetFamily) private var family
 
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
+        if family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline {
+            if #available(iOS 17.0, *) {
+                content.containerBackground(for: .widget) { Color.clear }
+            } else {
+                content
+            }
+        } else if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) {
                 AcademicWidgetPalette.background(colorScheme)
             }
