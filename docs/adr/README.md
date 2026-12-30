@@ -4,6 +4,7 @@
 
 | 문서 | 결정 | 상태 |
 |---|---|---|
+| [ADR-021](ADR-021-widget-design-system-and-new-widgets.md) | 위젯 디자인 시스템 확립 및 D-Day·남은 할 일·iOS 잠금화면 위젯 | 구현 완료; 실기기 검증 대기 |
 | [ADR-020](ADR-020-session-and-webview-boundaries.md) | 세션 만료·WebView·파일 전송 경계 | 로컬 검증, 실기기 확인 대기 |
 | [ADR-019](ADR-019-launch-gate.md) | 앱 실행 시 접속 안내와 재조회 | 로컬 구현, 실기기 검증 대기 |
 | [ADR-018](ADR-018-public-notice-push.md) | 공개 공지 API와 토픽·키워드 구독, Native 알림 설정 | 구현, 실기기 수신·호환 배포 검증 대기 |

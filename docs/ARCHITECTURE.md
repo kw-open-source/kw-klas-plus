@@ -173,7 +173,7 @@ Android NotificationManager/1시간 JobScheduler와 iOS UNUserNotificationCenter
 |---|---|
 | 강의 재생·PIP | Android는 Activity PIP, iOS는 WKWebView HTML5 PIP를 사용합니다. iOS PIP 창의 ±10초 조작은 Android와 같지 않아요. [ADR-001](adr/ADR-001-ios-player-pip.md) |
 | 도서관 QR 위젯 | Android·iOS 모두 정적 아이콘에서 앱의 QR 화면을 엽니다. iOS 위젯에는 개인정보를 공유하지 않아요. [ADR-002](adr/ADR-002-ios-library-qr-widget.md) |
-| 학사 시간표·캘린더 위젯 | Android 구현은 [ADR-004](adr/ADR-004-android-academic-widgets.md)를 따릅니다. iOS WidgetKit 표시·딥링크는 [ADR-005](adr/ADR-005-ios-academic-widgets.md), iOS 17 캘린더 새로고침은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md)를 따릅니다. iOS 캘린더 새로고침은 SESSION 원문을 App Group에 두지 않고 Keychain Access Group의 SESSION·암호화 비밀번호만 확장과 공유합니다. |
+| 학사 시간표·캘린더·남은 할 일·D-Day 위젯 | Android 구현은 [ADR-004](adr/ADR-004-android-academic-widgets.md), iOS WidgetKit 표시·딥링크는 [ADR-005](adr/ADR-005-ios-academic-widgets.md), iOS 17 캘린더 새로고침은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md), 공통 위젯 디자인 시스템·D-Day·남은 할 일·iOS 잠금화면 위젯은 [ADR-021](adr/ADR-021-widget-design-system-and-new-widgets.md)을 따릅니다. 위젯 표시·D-Day 설정 파일에는 인증 비밀을 저장하지 않으며 로그아웃 시 계정 연동 데이터를 정리합니다. |
 | iOS Liquid Glass | iOS 26 이상에서만 시스템 컴포넌트와 플로팅 오버레이에 glass를 적용하고, iOS 16~18과 Android 화면은 유지합니다. [ADR-010](adr/ADR-010-ios-liquid-glass.md) |
 
 iOS 학사 위젯은 `widgetRenderingMode`의 `.accented`에서 투명 콘텐츠 배경과 일정·수업·오늘 날짜의 윤곽선을 사용한다. iOS 17 이상 배경은 시스템이 관리하는 `containerBackground`에 두며 iOS 16은 기존 배경을 유지한다. 일반 모드의 배경은 기본 표면의 `systemBackground`를 사용하고 글자·과목 팔레트와 갱신·딥링크·저장 계약은 유지한다. 강조 그룹과 검증 범위는 [ADR-005의 Clear/Tinted 항목](adr/ADR-005-ios-academic-widgets.md#cleartinted-렌더링-대응-81)을 따른다.
