@@ -1,3 +1,4 @@
+import Shared
 import SwiftUI
 import WebKit
 
@@ -9,10 +10,15 @@ struct WebSurfaceLayoutPolicy: Equatable {
 }
 
 enum WebSurfaceViewportScript {
+    private static let productOrigin = (try? JSONEncoder().encode(KlasUrls.shared.KLAS_PLUS_BASE))
+        .map { String(decoding: $0, as: UTF8.self) } ?? "null"
     static let source = """
     (function() {
       if (window.__klasPlusViewportPolicyInstalled) { return; }
       window.__klasPlusViewportPolicyInstalled = true;
+      if (window.top === window && location.origin === \(productOrigin)) {
+        document.documentElement.style.webkitTextSizeAdjust = '100%';
+      }
       function publishViewport() {
         if (window.__klasPlusViewportPublishing) { return; }
         window.__klasPlusViewportPublishing = true;
