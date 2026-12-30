@@ -65,38 +65,51 @@ final class DemoJourneyTests: XCTestCase {
 
     func testTabsRotationAndSemesterSelection() {
         signIn()
-        let timetable = app.buttons["시간표"]
-        let feed = app.buttons["피드"]
         XCUIDevice.shared.orientation = .landscapeLeft
-        let home = app.otherElements["home_view"]
+        let home = app.otherElements["home_view"].firstMatch
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in home.exists && home.frame.width > home.frame.height }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [landscape], timeout: timeout), .completed)
-        XCTAssertTrue(timetable.waitForExistence(timeout: timeout))
+        let tabVisible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.hittableTabButton("일정") != nil }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [tabVisible], timeout: timeout), .completed)
         XCTAssertTrue(app.buttons["메뉴 열기"].exists)
         XCUIDevice.shared.orientation = .portrait
         let portrait = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in home.exists && home.frame.height > home.frame.width }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [portrait], timeout: timeout), .completed)
-        timetable.tap()
+        tapTab("일정")
         let course = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "컴퓨터프로그래밍,")).firstMatch
         XCTAssertTrue(course.waitForExistence(timeout: timeout))
-        feed.tap()
+        tapTab("피드")
         XCTAssertTrue(course.waitForNonExistence(timeout: timeout))
         XCTAssertTrue(app.staticTexts["컴퓨터프로그래밍"].waitForExistence(timeout: timeout))
-        timetable.tap()
-        let term = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{4}(년도|년)?[[:space:]]*[12]학기")).firstMatch
+        tapTab("일정")
+        let termPattern = "[0-9]{4}(년도|년)?[[:space:]]*[12]학기"
+        let term = app.buttons.matching(NSPredicate(format: "label MATCHES %@", termPattern)).firstMatch
         XCTAssertTrue(term.waitForExistence(timeout: timeout))
-        let digits = term.label.components(separatedBy: CharacterSet.decimalDigits.inverted).filter { !$0.isEmpty }.compactMap(Int.init)
-        XCTAssertEqual(digits.count, 2)
-        let year = digits[1] == 2 ? digits[0] : digits[0] - 1
-        let semester = digits[1] == 2 ? 1 : 2
+        let initialTerm = term.label
         term.tap()
         XCTAssertTrue(app.staticTexts["학기 선택"].waitForExistence(timeout: timeout))
-        let previousPattern = "\(year)(년도|년)?[[:space:]]*\(semester)학기"
-        let previous = app.buttons.matching(NSPredicate(format: "label MATCHES %@", previousPattern)).firstMatch
-        XCTAssertTrue(previous.waitForExistence(timeout: timeout))
-        previous.tap()
+        let alternative = app.buttons.matching(NSPredicate(
+            format: "label MATCHES %@ AND label != %@", termPattern, initialTerm
+        )).firstMatch
+        XCTAssertTrue(alternative.waitForExistence(timeout: timeout))
+        let selectedTerm = alternative.label
+        alternative.tap()
         XCTAssertTrue(app.staticTexts["학기 선택"].waitForNonExistence(timeout: timeout))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label MATCHES %@", previousPattern)).firstMatch.waitForExistence(timeout: timeout))
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", selectedTerm), object: term)
+        XCTAssertEqual(XCTWaiter().wait(for: [updated], timeout: timeout), .completed)
+    }
+
+    private func hittableTabButton(_ label: String) -> XCUIElement? {
+        let predicate = NSPredicate(format: "label == %@", label)
+        let tabButtons = app.tabBars.buttons.matching(predicate).allElementsBoundByIndex
+        if let button = tabButtons.first(where: { $0.isHittable }) { return button }
+        return app.buttons.matching(predicate).allElementsBoundByIndex.first(where: { $0.isHittable })
+    }
+
+    private func tapTab(_ label: String) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.hittableTabButton(label) != nil }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: timeout), .completed)
+        hittableTabButton(label)!.tap()
     }
 
     func testLiveMediaPlaybackAndSeek() throws {

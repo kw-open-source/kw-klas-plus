@@ -90,7 +90,7 @@ final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
         super.init(nibName: nil, bundle: nil)
         tabs = [
             makeTab(id: "feed", title: "피드", systemImage: "square.grid.2x2"),
-            makeTab(id: "timetable", title: "시간표", systemImage: "calendar"),
+            makeTab(id: "timetable", title: "일정", systemImage: "calendar"),
             makeTab(id: "notice", title: "공지", systemImage: "megaphone"),
             makeTab(id: "menu", title: "전체", systemImage: "line.3.horizontal")
         ]

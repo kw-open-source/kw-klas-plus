@@ -22,7 +22,7 @@ test('login security link remains available on both steps and after going back',
 test('native tabs switch between the feed and timetable, including after iOS rotation', async ({ app, device, screen, platform }) => {
   const { menu, waitForControl } = await signInDemo({ app, screen, platform });
   const ios = platform === 'ios';
-  const timetableTab = ios ? screen.getByRole('button', '시간표') : screen.getByText('시간표');
+  const timetableTab = ios ? screen.getByRole('button', '일정') : screen.getByText('일정');
   const feedTab = ios ? screen.getByRole('button', '피드') : screen.getByText('피드');
   const feedCourse = screen.getByText('컴퓨터프로그래밍');
   const timetableCourse = screen.getByRole('button', /^컴퓨터프로그래밍, .+부터 /).first();
@@ -53,20 +53,26 @@ test('native tabs switch between the feed and timetable, including after iOS rot
 
 test('choosing another semester in the native sheet updates the WebView term', async ({ app, screen, platform }) => {
   await signInDemo({ app, screen, platform });
-  const timetableTab = platform === 'ios' ? screen.getByRole('button', '시간표') : screen.getByText('시간표');
+  const timetableTab = platform === 'ios' ? screen.getByRole('button', '일정') : screen.getByText('일정');
   await timetableTab.tap();
 
   const termLabel = /^\d{4}(?:년도|년)?\s*[12]학기$/;
   const pickerButton = screen.getByRole('button', termLabel);
   await expect(pickerButton).toBeVisible({ timeout: 30_000 });
-  const initial = (await pickerButton.textContent()).match(/\d+/g)?.map(Number);
-  if (initial?.length !== 2) throw new Error('The timetable did not show the current semester.');
-  const [year, semester] = initial;
-  const previous = new RegExp(`^${semester === 2 ? year : year - 1}(?:년도|년)?\\s*${semester === 2 ? 1 : 2}학기$`);
+  const initial = (await pickerButton.textContent())?.match(termLabel)?.[0];
+  if (!initial) throw new Error('The timetable did not show the current semester.');
 
   await pickerButton.tap();
   await expect(screen.getByText('학기 선택')).toBeVisible();
-  await screen.getByText(previous).tap();
+  const [year, semester] = initial.match(/\d+/g)!;
+  const otherTerm = new RegExp(`^(?!${year}(?:년도|년)?\\s*${semester}학기$)\\d{4}(?:년도|년)?\\s*[12]학기$`);
+  const alternative = screen.getByText(otherTerm).first();
+  await expect(alternative).toBeVisible();
+  const selected = await alternative.textContent();
+  if (!selected) throw new Error('The semester picker did not show another semester.');
+  await alternative.tap();
   await expect(screen.getByText('학기 선택')).toBeHidden();
-  await expect(screen.getByRole('button', previous)).toBeVisible({ timeout: 30_000 });
+  const [newYear, newSemester] = selected.match(/\d+/g)!;
+  const expected = new RegExp(`^${newYear}(?:년도|년)?\\s*${newSemester}학기$`);
+  await expect(screen.getByRole('button', expected)).toBeVisible({ timeout: 30_000 });
 });

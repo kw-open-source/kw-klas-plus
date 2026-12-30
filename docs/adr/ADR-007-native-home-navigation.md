@@ -2,7 +2,7 @@
 
 상태: Accepted (웹 저장소 동시 배포 대기)
 
-홈의 네 탭은 Android Compose와 iOS의 UIKit 시스템 탭 바가 표시한다. 고정 높이 60은 쓰지 않는다. `WKWebView`는 홈마다 하나만 만들고 탭 선택만 바꾼다. SwiftUI `TabView` 탭마다 WebView를 재부착하면 검은 화면과 세션 흐름 훼손이 발생하므로 사용하지 않는다. Android는 앱 Material 테마 색상의 반투명 플로팅 캡슐을 웹의 기존 gradual blur 위에 표시한다. 별도 캡처 blur를 실행하지 않는다. Android 탭 아이콘·라벨은 iOS의 피드·시간표·공지·전체와 맞추고, 선택된 아이콘·라벨에는 `primary`, 선택 캡슐에는 `surfaceContainer` 계열 색상을 사용한다. 선택 캡슐은 위치를 애니메이션한다. 탭을 실제로 바꿀 때만 각 플랫폼의 기존 `CLOCK_TICK` 햅틱을 실행한다.
+홈의 네 탭은 Android Compose와 iOS의 UIKit 시스템 탭 바가 표시한다. 고정 높이 60은 쓰지 않는다. `WKWebView`는 홈마다 하나만 만들고 탭 선택만 바꾼다. SwiftUI `TabView` 탭마다 WebView를 재부착하면 검은 화면과 세션 흐름 훼손이 발생하므로 사용하지 않는다. Android는 앱 Material 테마 색상의 반투명 플로팅 캡슐을 웹의 기존 gradual blur 위에 표시한다. 별도 캡처 blur를 실행하지 않는다. Android 탭 아이콘·라벨은 iOS의 피드·일정·공지·전체와 맞추고, 선택된 아이콘·라벨에는 `primary`, 선택 캡슐에는 `surfaceContainer` 계열 색상을 사용한다. 선택 캡슐은 위치를 애니메이션한다. 탭을 실제로 바꿀 때만 각 플랫폼의 기존 `CLOCK_TICK` 햅틱을 실행한다.
 
 iOS 18 이상은 `UITabBarController`(`HomeTabController`)가 탭 바를 소유한다. 같은 `WKWebView`를 선택된 탭 화면의 `viewIsAppearing`에서 UIKit `addSubview`로 옮기고, 탭 화면마다 WebView를 새로 만들지 않는다. 이렇게 해야 iOS 26 이상의 Liquid Glass 탭 바를 시스템 동작 그대로 받는다. `tabBarMinimizeBehavior`는 `.never`로 두어 스크롤해도 탭 바를 축소하지 않는다. `.onScrollDown`은 WebView 당겨서 새로고침과 충돌해 최상단으로 돌아와도 탭 바가 다시 펼쳐지지 않는 경우가 있었고, 네 탭을 자주 오가므로 축소 효과보다 항상 같은 탭 바를 보여 주는 쪽을 택했다(#110). WebView 위쪽은 탭 화면 safe area가 아니라 탭 바 컨트롤러의 safe area(상태 바 아래)에 맞추고, 아래쪽은 탭 바 뒤까지 연장한다. 웹 헤더는 상단 safe area를 반영하지 않으므로 iPad 상단 탭 바가 웹 헤더 줄 위에 떠 있다. 웹 헤더가 `env(safe-area-inset-top)`을 반영하면 헤더가 탭 바 아래로 밀리므로 웹 변경 시 함께 검토한다. 웹에서 시작한 탭 이동으로 선택을 바꿀 때는 `didSelectTab`을 네이티브 선택으로 다시 보내지 않는다. iPadOS 26 창 모드에서는 창 왼쪽 위의 창 제어 버튼이 웹 헤더 로고를 가린다. 탭 바 컨트롤러가 `safeArea(cornerAdaptation: .horizontal)` layout region의 왼쪽 값을 `--klas-window-controls-inset-left`로 주입하고, 웹 헤더가 왼쪽 여백에 반영해 로고를 같은 줄에서 버튼 오른쪽으로 옮긴다. 헤더를 버튼 아래로 내리면 빈 띠가 생기므로 쓰지 않는다. 상단 탭 바나 창 제어 버튼이 있으면 그 줄을 `--klas-top-bar-top`·`--klas-top-bar-height`로 주입해 웹 헤더 줄의 세로 중심을 탭 바·창 제어 버튼과 맞춘다. 창 모드인지 알려 주는 iOS 공개 API가 없어 창 크기가 화면 크기와 다르면 창 모드로 본다. 창 모드에서 전체 화면으로 바꾼 뒤 safe area가 상태 바를 빼지 않는 경우가 있어, 이 줄이 상태 바와 겹치면 기존 배치를 유지한다. 이때 창 제어 버튼 여백도 창 모드 값으로 남아 로고가 밀리므로, 여백은 창 모드에서만 주입하고 전체 화면에서는 0으로 둔다. 시스템 앱처럼 상단 바를 한 줄로 두기 위해서다. 이 줄의 높이를 알려 주는 공개 API가 없어 iPadOS 26 실측값 44pt를 쓰며, 탭 바를 safe area로 내리는 방식은 창 제어 버튼과 어긋나고 앱이 웹 헤더 크기를 알아야 하므로 쓰지 않는다. iPad도 탭이 네 개뿐이므로 `mode = .tabBar`로 sidebar를 쓰지 않는다. sidebar는 여닫을 때 safe area 폭이 바뀌어 단일 WebView 레이아웃이 밀린다. 탭 화면 safe area에 맞추면 iPad에서 탭 바 높이만큼 웹이 밀려 빈 띠가 생긴다. 상태 바 뒤까지 확장하면 웹 헤더가 상단 safe area를 반영해야 하므로 웹과 배포 순서가 묶인다. WebView를 탭 바 컨트롤러 내부 뷰 계층에 직접 끼우면 공개되지 않은 뷰 순서에 의존한다. `obscuredContentInsets`로 웹 viewport를 줄이는 배치는 화면이 어색하다. 네 방식은 채택하지 않았다.
 
@@ -21,10 +21,10 @@ iOS 피드의 pull-to-refresh 표시는 웹 앱이 소유한다. 네이티브 �
 iOS 18 이상 시스템 탭 컨테이너의 롤백은 `HomeView`가 모든 OS에서 overlay `UITabBar` 경로를 쓰게 되돌리는 것이다. 전체 롤백은 네이티브 바와 새 JS 호출을 제거하고 기존 `switchToTab` URL 로딩을 다시 사용하는 것이다. 웹의 기존 하단 탐색은 구 앱 사용자용으로 유지한다. Native와 웹이 따로 배포되므로 웹 배포 및 구 앱 표시 정책은 별도 저장소에서 검증해야 한다.
 
 
-## 시간표와 공지 탭
+## 일정과 공지 탭
 
 Android 빌드 38과 iOS 빌드 10부터 세 번째 탭은 `notice`이며 학기 쿼리 없이 `/notice`를 연다. 알림 설정은 [ADR-018](ADR-018-public-notice-push.md)을 따른다.
 
-시간표와 캘린더는 `/timetableTab`의 두 보기로 통합한다. 일반 진입 시 웹이 마지막 보기를 복원한다. 선택된 시간표 탭을 다시 누르면 웹에서 보기를 전환한다. 위젯은 `mode=timetable` 또는 `mode=calendar`를 지정해 마지막 보기보다 우선한다. 위젯의 URI와 기존 앱의 `/calendar` 경로는 호환성을 위해 유지한다. 이미지 공유와 저장의 브리지·파일 처리 경계는 [아키텍처](../ARCHITECTURE.md#native--web-callback)를 따른다.
+시간표와 캘린더는 `/timetableTab`의 두 보기로 통합한다. 일반 진입 시 웹이 마지막 보기를 복원한다. 선택된 일정 탭을 다시 누르면 웹에서 보기를 전환한다. 위젯은 `mode=timetable` 또는 `mode=calendar`를 지정해 마지막 보기보다 우선한다. 위젯의 URI와 기존 앱의 `/calendar` 경로는 호환성을 위해 유지한다. 이미지 공유와 저장의 브리지·파일 처리 경계는 [아키텍처](../ARCHITECTURE.md#native--web-callback)를 따른다.
 
 Android에서 위젯이나 마감 알림으로 홈에 진입하면 홈 위의 화면을 닫고 기존 홈에 요청을 전달한다. 재로그인 직후에는 이전 세션의 WebView가 남지 않도록 홈을 새로 만든다.
