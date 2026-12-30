@@ -2,7 +2,8 @@ package com.icecream.kwklasplus.ui.onboarding
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -27,18 +27,28 @@ internal enum class FunnelArtwork { Login, Password, Library, Lock, Notification
 
 @Composable
 internal fun FunnelGlow(modifier: Modifier = Modifier) {
+    Spacer(modifier.fillMaxSize().funnelGlow())
+}
+
+@Composable
+internal fun Modifier.funnelGlow(): Modifier {
     val primary = MaterialTheme.colorScheme.primary
     val drift = if (ValueAnimator.areAnimatorsEnabled()) {
         val transition = rememberInfiniteTransition(label = "funnel-glow")
         val value by transition.animateFloat(-0.18f, 0.18f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow-drift")
         value
     } else 0f
-    Canvas(modifier.fillMaxWidth().height(300.dp).blur(28.dp)) {
-        drawRect(Brush.verticalGradient(listOf(primary.copy(alpha = 0.12f), Color.Transparent)))
-        val center = Offset(size.width * (0.3f + drift), 0f)
-        drawCircle(Brush.radialGradient(listOf(primary.copy(alpha = 0.18f), Color.Transparent), center, size.width * 0.7f), size.width * 0.7f, center)
-        val other = Offset(size.width * (0.85f - drift), size.height * 0.15f)
-        drawCircle(Brush.radialGradient(listOf(Color.Cyan.copy(alpha = 0.10f), Color.Transparent), other, size.width * 0.5f), size.width * 0.5f, other)
+    return drawBehind {
+        val fadeHeight = minOf(size.height * 0.45f, 300.dp.toPx())
+        drawRect(Brush.verticalGradient(listOf(primary.copy(alpha = 0.12f), Color.Transparent), endY = fadeHeight))
+        val radius = size.width * 0.7f
+        if (radius <= 0f || fadeHeight <= 0f) return@drawBehind
+        scale(scaleX = 1f, scaleY = fadeHeight / radius, pivot = Offset.Zero) {
+            val center = Offset(size.width * (0.3f + drift), 0f)
+            drawCircle(Brush.radialGradient(listOf(primary.copy(alpha = 0.18f), Color.Transparent), center, radius), radius, center)
+            val other = Offset(size.width * (0.85f - drift), radius * 0.15f)
+            drawCircle(Brush.radialGradient(listOf(Color.Cyan.copy(alpha = 0.10f), Color.Transparent), other, size.width * 0.5f), size.width * 0.5f, other)
+        }
     }
 }
 

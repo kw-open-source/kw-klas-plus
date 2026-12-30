@@ -61,6 +61,8 @@ struct LoginFunnelView: View {
 
     private var displayedStep: LoginFunnelStep { state.step == .authenticating ? .password : state.step }
 
+    private var isLoginInput: Bool { displayedStep == .studentId || displayedStep == .password }
+
     var body: some View {
         VStack(spacing: 0) {
             if state.step != .complete {
@@ -89,48 +91,40 @@ struct LoginFunnelView: View {
             if state.step == .complete {
                 Color.clear
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Spacer(minLength: 28)
-                        if displayedStep != .studentId && displayedStep != .password { FunnelIllustration(symbol: artworkSymbol, plain: true) }
-                        Group {
-                            switch displayedStep {
-                            case .studentId: studentIdContent
-                            case .password: passwordContent
-                            case .authenticating: passwordContent
-                            case .library: libraryContent
-                            case .agreements: agreementsContent
-                            case .appLock: appLockContent
-                            case .notifications: notificationsContent
-                            case .complete: EmptyView()
+                GeometryReader { viewport in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !isLoginInput { FunnelIllustration(symbol: artworkSymbol, plain: true) }
+                            Group {
+                                switch displayedStep {
+                                case .studentId: studentIdContent
+                                case .password: passwordContent
+                                case .authenticating: passwordContent
+                                case .library: libraryContent
+                                case .agreements: agreementsContent
+                                case .appLock: appLockContent
+                                case .notifications: notificationsContent
+                                case .complete: EmptyView()
+                                }
+                            }
+                            .id(displayedStep)
+                            .transition(.opacity.combined(with: .move(edge: .trailing)))
+                            .padding(.horizontal, 4)
+                            if isLoginInput {
+                                Spacer(minLength: 12)
+                                primaryAction.buttonStyle(.plain)
+                                loginFooter.padding(.top, 12)
                             }
                         }
-                        .id(displayedStep)
-                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                        .padding(.top, isLoginInput && viewport.size.height < 420 ? 12 : 28)
+                        .padding(.bottom, isLoginInput ? 0 : 40)
+                        .frame(maxWidth: .infinity, minHeight: isLoginInput ? viewport.size.height : nil, alignment: .topLeading)
                     }
-                    .padding(.horizontal, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 40)
+                    .scrollDismissesKeyboard(.interactively)
                 }
-                .scrollDismissesKeyboard(.interactively)
             }
 
-            if state.step != .complete {
-                if displayedStep == .studentId {
-                    VStack(alignment: .leading) {
-                        Text("로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.").font(.footnote)
-                        HStack {
-                            Button { onOpenURL(KlasTheme.termsURL) } label: { Text("이용약관").underline() }
-                            Button { onOpenURL(KlasTheme.agreementURL) } label: { Text("개인정보 처리방침").underline() }
-                        }.font(.caption)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Color(light: 0xF6EFF1, dark: 0x23252B), in: RoundedRectangle(cornerRadius: 16))
-                }
-                if displayedStep == .password {
-                    Button { focusedField = nil; onOpenURL(URL(string: "https://klasplus.yuntae.in/security")!) } label: {
-                        Label("로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›", systemImage: "lock").font(.footnote)
-                            .frame(maxWidth: .infinity).padding(14).background(Color(light: 0xF6EFF1, dark: 0x23252B), in: RoundedRectangle(cornerRadius: 16))
-                    }.buttonStyle(.plain)
-                }
+            if state.step != .complete && !isLoginInput {
                 primaryAction.buttonStyle(.plain).padding(.top, 12)
                 if state.step == .appLock || state.step == .notifications {
                     Button("지금은 건너뛰기", action: onContinue)
@@ -252,6 +246,50 @@ struct LoginFunnelView: View {
         .tint(KlasTheme.primary)
         .disabled(!canContinue || notificationBusy || appLockBusy)
         .accessibilityIdentifier("login_submit")
+    }
+
+    private var loginFooter: some View {
+        VStack(spacing: 0) {
+            Text(loginTermsNoticeText)
+                .tint(KlasTheme.primary)
+                .environment(\.openURL, OpenURLAction { url in
+                    focusedField = nil
+                    onOpenURL(url)
+                    return .handled
+                })
+                .accessibilityIdentifier(displayedStep == .password ? "password_terms_notice" : "student_id_terms_notice")
+            Button {
+                focusedField = nil
+                onOpenURL(URL(string: "https://klasplus.yuntae.in/security")!)
+            } label: {
+                Label("로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›", systemImage: "lock")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.caption)
+        .foregroundStyle(KlasTheme.onSurfaceVariant)
+        .multilineTextAlignment(.center)
+        .lineSpacing(2)
+        .padding(.horizontal, 4)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var loginTermsNoticeText: AttributedString {
+        var text = AttributedString("로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.")
+        if let range = text.range(of: "이용약관") {
+            text[range].link = KlasTheme.termsURL
+            text[range].underlineStyle = .single
+            text[range].font = .caption.weight(.medium)
+        }
+        if let range = text.range(of: "개인정보 처리방침") {
+            text[range].link = KlasTheme.agreementURL
+            text[range].underlineStyle = .single
+            text[range].font = .caption.weight(.medium)
+        }
+        return text
     }
 
     private var studentIdContent: some View {

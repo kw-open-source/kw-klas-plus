@@ -28,7 +28,7 @@ final class DemoJourneyTests: XCTestCase {
         let studentId = app.textFields["login_student_id"]
         studentId.tap()
         studentId.typeText("000000000")
-        XCTAssertFalse(app.buttons["다음"].isEnabled)
+        XCTAssertFalse(app.buttons["다음"].firstMatch.isEnabled)
         studentId.typeText("0")
         let password = app.secureTextFields["login_password"]
         XCTAssertTrue(password.waitForExistence(timeout: timeout))
@@ -55,11 +55,12 @@ final class DemoJourneyTests: XCTestCase {
     func testLoginSecurityLinkAppearsOnPasswordStep() {
         openLogin()
         let studentId = app.textFields["login_student_id"]
-        studentId.tap()
-        studentId.typeText("0000000000")
         let help = app.buttons["로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›"]
         XCTAssertTrue(help.waitForExistence(timeout: timeout))
+        studentId.tap()
+        studentId.typeText("0000000000")
         XCTAssertTrue(app.secureTextFields["login_password"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(help.waitForExistence(timeout: timeout))
     }
 
     func testTabsRotationAndSemesterSelection() {

@@ -13,7 +13,8 @@ import com.icecream.kwklasplus.core.notification.NoticeCopy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +87,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
@@ -94,7 +99,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -158,10 +165,17 @@ internal fun LoginFunnelScreen(
         LoginFunnelStep.Complete -> 3
     }
     val funnelCardColor = if (isSystemInDarkTheme()) Color(0xFF23252B) else Color(0xFFF6EFF1)
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        FunnelGlow(Modifier.align(Alignment.TopCenter))
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .funnelGlow()
+        .semantics { testTagsAsResourceId = true }.testTag("login_form")
+        .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+        val compact = isLoginInput && maxHeight < 480.dp
+        val formScroll = rememberScrollState()
+        LaunchedEffect(step) {
+            if (step == LoginFunnelStep.StudentId || step == LoginFunnelStep.Password) formScroll.scrollTo(0)
+        }
         Column(
-            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().semantics { testTagsAsResourceId = true }.testTag("login_form"),
+            modifier = if (isLoginInput) Modifier.fillMaxWidth().verticalScroll(formScroll).heightIn(min = maxHeight) else Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = if (isLoginInput) 4.dp else 16.dp)) {
@@ -193,11 +207,12 @@ internal fun LoginFunnelScreen(
                     }
                 }
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Box(modifier = if (isLoginInput) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 val current = if (authenticating) LoginFunnelStep.Password else step
                 Column(
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxSize()
-                        .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                        .then(if (isLoginInput) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
+                        .padding(horizontal = 20.dp),
                     verticalArrangement = if (current == LoginFunnelStep.Complete) Arrangement.Center else Arrangement.Top,
                     horizontalAlignment = if (current == LoginFunnelStep.Complete) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
@@ -217,7 +232,8 @@ internal fun LoginFunnelScreen(
                         LoginFunnelStep.StudentId -> {
                             val focusRequester = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focusRequester.requestFocus() }
-                            FunnelHeading("학번을\n입력해 주세요", "KLAS에 로그인하기 위한 학번 10자리를 입력해주세요.")
+                            FunnelHeading(if (compact) "학번을 입력해 주세요" else "학번을\n입력해 주세요",
+                                "KLAS에 로그인하기 위한 학번 10자리를 입력해주세요.", compact)
                             LoginInputViewport(keyboardVisible = keyboardVisible, error = null) {
                                 OutlinedTextField(
                                     value = state.studentId,
@@ -253,14 +269,14 @@ internal fun LoginFunnelScreen(
                         }
                         LoginFunnelStep.Password -> {
                             Text(
-                                text = "KLAS 비밀번호를\n입력해 주세요",
+                                text = if (compact) "KLAS 비밀번호를 입력해 주세요" else "KLAS 비밀번호를\n입력해 주세요",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             val focusRequester = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focusRequester.requestFocus() }
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -309,7 +325,7 @@ internal fun LoginFunnelScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(if (compact) 6.dp else 16.dp))
                             var revealed by remember { mutableStateOf(false) }
                             LaunchedEffect(authenticating) { if (authenticating) revealed = false }
                             val shake = remember { Animatable(0f) }
@@ -441,50 +457,9 @@ internal fun LoginFunnelScreen(
                     }
                 }
             }
+            if (isLoginInput) Spacer(Modifier.weight(1f))
             if (step != LoginFunnelStep.Complete) {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = if (isLoginInput) 12.dp else 20.dp)) {
-                    if (step == LoginFunnelStep.StudentId) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(funnelCardColor, KlasControlShape)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "이용약관",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textDecoration = TextDecoration.Underline,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .clickable(onClick = onTermsDetails)
-                                        .padding(vertical = 2.dp),
-                                )
-                                Text(
-                                    text = "개인정보 처리방침",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    textDecoration = TextDecoration.Underline,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .clickable(onClick = onPrivacyDetails)
-                                        .padding(vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
-                    if (step == LoginFunnelStep.Password || authenticating) LoginSecurityInfo(funnelCardColor)
-                    if (isLoginInput) Spacer(Modifier.height(12.dp))
                     val enabled = when (step) {
                         LoginFunnelStep.Authenticating -> false
                         LoginFunnelStep.StudentId -> state.studentId.length == LoginFunnelStatus.STUDENT_ID_LENGTH
@@ -533,6 +508,14 @@ internal fun LoginFunnelScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    if (isLoginInput) {
+                        Spacer(Modifier.height(12.dp))
+                        LoginTermsFooter(
+                            onTermsDetails = onTermsDetails,
+                            onPrivacyDetails = onPrivacyDetails,
+                        )
+                        LoginSecurityInfo()
+                    }
                     if (step == LoginFunnelStep.AppLock || step == LoginFunnelStep.Notifications) {
                         TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth().testTag(if (step == LoginFunnelStep.AppLock) "funnel_skip_app_lock" else "funnel_skip_notifications")) { Text("지금은 건너뛰기") }
                     }
@@ -549,11 +532,11 @@ internal fun LoginFunnelScreen(
 }
 
 @Composable
-private fun FunnelHeading(title: String, description: String) {
+private fun FunnelHeading(title: String, description: String, compact: Boolean = false) {
     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
     Spacer(Modifier.height(8.dp))
     Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(24.dp))
+    Spacer(Modifier.height(if (compact) 8.dp else 24.dp))
 }
 
 @Composable
@@ -593,18 +576,51 @@ private fun CompletionCheck() {
 }
 
 @Composable
-private fun LoginSecurityInfo(cardColor: Color) {
+private fun LoginTermsFooter(
+    onTermsDetails: () -> Unit,
+    onPrivacyDetails: () -> Unit,
+) {
+    val linkStyles = TextLinkStyles(
+        style = SpanStyle(
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            textDecoration = TextDecoration.Underline,
+        ),
+    )
+    val text = buildAnnotatedString {
+        append("로그인하면 ")
+        withLink(LinkAnnotation.Clickable(tag = "terms", styles = linkStyles) { onTermsDetails() }) {
+            append("이용약관")
+        }
+        append(" 및 ")
+        withLink(LinkAnnotation.Clickable(tag = "privacy", styles = linkStyles) { onPrivacyDetails() }) {
+            append("개인정보 처리방침")
+        }
+        append("에 동의하게 됩니다.")
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp, textAlign = TextAlign.Center),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .testTag("login_terms_notice"),
+    )
+}
+
+@Composable
+private fun LoginSecurityInfo() {
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(KlasControlShape)
-            .background(cardColor, KlasControlShape)
             .clickable {
                 val uri = android.net.Uri.parse("https://klasplus.yuntae.in/security")
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
             }
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
             .testTag("login_security_link"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -612,14 +628,14 @@ private fun LoginSecurityInfo(cardColor: Color) {
         Icon(
             imageVector = Icons.Outlined.Lock,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.size(6.dp))
         Text(
             text = "로그인 정보는 학교 KLAS 서버로 직접 전달돼요.  ›",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp, textAlign = TextAlign.Center),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

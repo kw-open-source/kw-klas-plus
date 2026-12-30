@@ -2,7 +2,7 @@ import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
 import { openLoginForm, signInDemo } from './demo-session';
 
-test('login security link appears on the password step and back returns to student ID', async ({ app, screen, platform }) => {
+test('login security link remains available on both steps and after going back', async ({ app, screen, platform }) => {
   const controls = await openLoginForm({ app, screen, platform });
   const help = platform === 'ios'
     ? screen.getByRole('button', /로그인 정보는 학교 KLAS 서버로 직접 전달돼요/)
@@ -10,13 +10,13 @@ test('login security link appears on the password step and back returns to stude
   const back = platform === 'ios' ? screen.getByRole('button', '이전 단계') : screen.getByTestId('funnel_back');
 
   await expect(screen.getByText(/로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다/)).toBeVisible();
-  await expect(help).toBeHidden();
+  await expect(help).toBeVisible();
   await controls.enterDemoStudentId();
   await expect(help).toBeVisible();
   await expect(help).toBeEnabled();
   await back.tap();
   await expect(controls.studentId).toBeVisible();
-  await expect(help).toBeHidden();
+  await expect(help).toBeVisible();
 });
 
 test('native tabs switch between the feed and timetable, including after iOS rotation', async ({ app, device, screen, platform }) => {
