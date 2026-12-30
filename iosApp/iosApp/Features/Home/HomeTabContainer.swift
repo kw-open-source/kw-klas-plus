@@ -74,6 +74,7 @@ final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
     private var reportedBottomNavigationHeight: CGFloat?
     private let measureHeaderLayout: (UIViewController) -> HomeHeaderLayout
     private var headerLayout = HomeHeaderLayout()
+    private weak var webTopConstraint: NSLayoutConstraint?
     private var loadingObservation: NSKeyValueObservation?
 
     init(
@@ -121,6 +122,26 @@ final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(KlasTheme.background)
+    }
+
+    private var homeTopSpacing: CGFloat {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            return Self.extraHomeInset(size: view.bounds.size, safeTop: view.safeAreaInsets.top,
+                                       hasSideBar: traitCollection.verticalBarEdge != .unspecified)
+        }
+        #endif
+        return 0
+    }
+
+    static func extraHomeInset(size: CGSize, safeTop: CGFloat, hasSideBar: Bool) -> CGFloat {
+        guard hasSideBar, size.width > size.height else { return 0 }
+        return max(0, 16 - safeTop)
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        webTopConstraint?.constant = homeTopSpacing
     }
 
     override func viewDidLayoutSubviews() {
@@ -206,8 +227,10 @@ final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
         content.view.addSubview(webView)
         let guide = content.view.safeAreaLayoutGuide
         // 탭 화면 safe area에는 iPad 상단 탭 바 높이가 포함되므로 위쪽은 상태 바 기준에 맞춰 탭 바가 웹 헤더 위에 뜨게 한다
+        let top = webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: homeTopSpacing)
+        webTopConstraint = top
         NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            top,
             webView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
             webView.bottomAnchor.constraint(equalTo: content.view.bottomAnchor)
@@ -259,8 +282,12 @@ final class HomeTabController: UITabBarController, UITabBarControllerDelegate {
         bottomSafeAreaInset: CGFloat
     ) -> CGFloat? {
         guard let tabBarFrame, !tabBarFrame.isEmpty, tabBarFrame.minY < containerBounds.maxY else { return nil }
-        // iPad 상단 탭 바는 별도 뷰가 그리고 tabBar 프레임은 아래쪽에 남아 있어 위치로 판단하지 않는다
-        guard !isTabBarAtTop else { return 0 }
+        // iPad 상단 탭 바는 별도 뷰가 그리고 tabBar 프레임은 아래쪽에 남아 있어 위치로 판단하지 않는다.
+        // iPhone Duo 외부 화면의 세로 탭 바나 상단 배치 탭 바도 하단 높이로 오인하지 않는다.
+        guard !isTabBarAtTop,
+              tabBarFrame.width > tabBarFrame.height,
+              tabBarFrame.midY >= containerBounds.midY
+        else { return 0 }
         return max(0, (containerBounds.maxY - bottomSafeAreaInset - tabBarFrame.minY).rounded(.up))
     }
 

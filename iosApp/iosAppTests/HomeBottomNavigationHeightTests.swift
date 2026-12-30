@@ -47,8 +47,15 @@ final class HomeBottomNavigationHeightTests: XCTestCase {
         waitUntil { !holder.webView.isLoading }
         // CI처럼 느린 환경에서는 페이지 완료 처리가 늦을 수 있어 로딩 종료를 직접 맞춘다
         coordinator.isPageLoading = false
-        waitUntil { ((recorder.values.last ?? nil) ?? 0) > 0 }
-        XCTAssertGreaterThan((recorder.values.last ?? nil) ?? 0, 0)
+        var sideBar = false
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) {
+            sideBar = window.traitCollection.verticalBarEdge != .unspecified
+        }
+        #endif
+        func matchesPosition(_ height: CGFloat) -> Bool { sideBar ? height == 0 : height > 0 }
+        waitUntil { (recorder.values.last ?? nil).map(matchesPosition) == true }
+        XCTAssertTrue(matchesPosition(try XCTUnwrap(recorder.values.last ?? nil)))
 
         coordinator.isSearchOverlayOpen = true
         waitUntil { recorder.values.last == .some(nil) }
@@ -60,7 +67,7 @@ final class HomeBottomNavigationHeightTests: XCTestCase {
 
         let visible = recorder.values[shownFrom...].compactMap { $0 }
         XCTAssertFalse(visible.isEmpty, "탭 바가 다시 보이면 카드가 놓일 높이를 내보내야 한다")
-        XCTAssertTrue(visible.allSatisfy { $0 > 0 }, "탭 바와 겹치는 높이를 내보냈다: \(recorder.values)")
+        XCTAssertTrue(visible.allSatisfy(matchesPosition), "탭 바와 겹치는 높이를 내보냈다: \(recorder.values)")
     }
 
     private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) {

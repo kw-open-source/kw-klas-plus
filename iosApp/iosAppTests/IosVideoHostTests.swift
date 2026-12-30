@@ -1278,6 +1278,9 @@ final class IosVideoHostTests: XCTestCase {
         showPlayer(model)
         try await waitForStablePlayerWebView(webView)
 
+        // 측면 툴바가 있는 창에서는 세로 영상도 창 너비에서 안전 영역만큼 좁아진다.
+        let portraitWidth = webView.frame.width
+        XCTAssertEqual(portraitWidth, try safeAreaFrame(of: webView, in: window, height: portraitSize.height).width, accuracy: 1)
         let landscapeSize = CGSize(width: portraitSize.height, height: portraitSize.width)
         player.view.frame = CGRect(origin: .zero, size: landscapeSize)
         player.view.layoutIfNeeded()
@@ -1290,7 +1293,7 @@ final class IosVideoHostTests: XCTestCase {
 
         player.view.frame = CGRect(origin: .zero, size: portraitSize)
         player.view.layoutIfNeeded()
-        try await waitForVideoCondition { webView.frame.width == portraitSize.width }
+        try await waitForVideoCondition { abs(webView.frame.width - portraitWidth) < 1 }
         try await waitForStablePlayerWebView(webView)
     }
 
