@@ -91,6 +91,7 @@ private struct OnboardingContent: View {
     @Environment(\.colorScheme) private var colorScheme
     var onStartClick: () -> Void
     @State private var page = 0
+    @State private var copyHeights: [Int: CGFloat] = [:]
 
     private let slides: [OnboardingSlide] = [
         OnboardingSlide(
@@ -140,25 +141,27 @@ private struct OnboardingContent: View {
             let horizontalPadding: CGFloat = geometry.size.width >= 840 ? 32 : 16
             let copyInset: CGFloat = geometry.size.width >= 840 ? 16 : 8
 
-            VStack(spacing: 22) {
+            VStack(spacing: 14) {
                 TabView(selection: $page) {
                     ForEach(slides) { slide in
                         GeometryReader { pageGeometry in
-                            let stageHeight = max(300, min(pageGeometry.size.height * 0.60, 410))
+                            let available = pageGeometry.size
+                            let copyHeight = copyHeights[slide.id] ?? 154
+                            let stageHeight = max(96, available.height - copyHeight - 16)
+                            let scale = min(1, stageHeight / 360, max(0, available.width - 2 * (horizontalPadding + 8)) / 350)
                             ScrollView(showsIndicators: false) {
-                                VStack(spacing: 24) {
-                                    Spacer(minLength: 12)
+                                VStack(spacing: 16) {
                                     OnboardingVisualStage(
                                         index: slide.id,
                                         isActive: page == slide.id,
                                         reduceMotion: reduceMotion
                                     )
-                                    .frame(maxWidth: 350)
-                                    .frame(height: stageHeight)
+                                    .frame(width: 350, height: 360)
+                                    .scaleEffect(scale)
+                                    .frame(width: 350 * scale, height: stageHeight)
                                     .frame(maxWidth: .infinity)
                                     .padding(.horizontal, horizontalPadding + 8)
 
-                                    Spacer(minLength: 12)
                                     VStack(alignment: .leading, spacing: 10) {
                                         Text(slide.badge)
                                             .font(.caption.weight(.semibold))
@@ -184,8 +187,11 @@ private struct OnboardingContent: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, horizontalPadding + copyInset)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                        copyHeights[slide.id] = height.rounded(.up)
+                                    }
                                 }
-                                .frame(minHeight: pageGeometry.size.height)
+                                .frame(minHeight: pageGeometry.size.height, alignment: .bottom)
                             }
                         }
                         .tag(slide.id)
