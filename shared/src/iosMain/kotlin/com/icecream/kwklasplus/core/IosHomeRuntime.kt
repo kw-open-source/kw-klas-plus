@@ -258,6 +258,13 @@ class IosHomeRuntime(
         if (!isCurrent() || generation != searchGeneration || account != dependencies.stringPreference(LegacyPreferenceKeys.KW_ID) || yearHakgi != dependencies.stringPreference(LegacyPreferenceKeys.YEAR_HAKGI)) return "FAILED" to ""
         if (generation == searchGeneration) searchSnapshot = SearchSnapshot(searchScope, yearHakgi, generation, batches)
         runCatching { com.icecream.kwklasplus.core.notification.IosReminderRuntime.acceptHomeDeadlines(ticket,result) }
+        when (result) {
+            is DeadlinesResult.Success -> academicWidgets?.recordDeadlines(yearHakgi, result.widgetDeadlines)
+            is DeadlinesResult.PartialSuccess -> if (result.widgetDeadlines.isNotEmpty()) {
+                academicWidgets?.recordDeadlines(yearHakgi, result.widgetDeadlines)
+            }
+            else -> Unit
+        }
         val codec = DeadlinesWebCodec()
         return when(result) {
             is DeadlinesResult.Success -> "READY" to codec.encode(result.subjects)

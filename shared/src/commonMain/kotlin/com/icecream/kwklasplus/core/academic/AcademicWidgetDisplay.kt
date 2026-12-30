@@ -23,6 +23,7 @@ data class AcademicWidgetEvent(
     val start: String,
     val end: String,
     val color: String,
+    val kind: String = "",
 )
 
 @Serializable
@@ -36,6 +37,9 @@ data class AcademicWidgetDisplay(
     val events: List<AcademicWidgetEvent>? = null,
     val calendarFetchedAt: Long = 0,
     val calendarStatus: WidgetSyncStatus = WidgetSyncStatus.READY,
+    val deadlines: List<AcademicWidgetDeadline>? = null,
+    val deadlinesFetchedAt: Long = 0,
+    val deadlinesStatus: WidgetSyncStatus = WidgetSyncStatus.READY,
 )
 
 object AcademicWidgetDisplayFactory {
@@ -58,10 +62,13 @@ object AcademicWidgetDisplayFactory {
             },
             timetableFetchedAt = snapshot.timetableFetchedAt,
             events = snapshot.calendar?.map { event ->
-                AcademicWidgetEvent(event.id, event.title, event.start, event.end, event.color)
+                AcademicWidgetEvent(event.id, event.title, event.start, event.end, event.color, event.kind)
             },
             calendarFetchedAt = snapshot.calendarFetchedAt,
             calendarStatus = snapshot.calendarStatus,
+            deadlines = snapshot.deadlines,
+            deadlinesFetchedAt = snapshot.deadlinesFetchedAt,
+            deadlinesStatus = snapshot.deadlinesStatus,
         )
     }
 }

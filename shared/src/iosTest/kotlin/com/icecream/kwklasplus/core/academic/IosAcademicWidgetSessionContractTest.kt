@@ -265,6 +265,7 @@ class IosAcademicWidgetSessionContractTest {
             session = session,
             reloader = {},
             flags = flags,
+            syncMonthsCount = 1,
         )
     }
 }

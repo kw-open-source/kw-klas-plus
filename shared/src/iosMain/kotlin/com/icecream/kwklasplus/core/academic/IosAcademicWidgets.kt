@@ -40,6 +40,7 @@ class IosAcademicWidgets(
     private val session: suspend () -> com.icecream.kwklasplus.core.security.SecretValue?,
     private val reloader: AcademicWidgetTimelineReloader?,
     private val flags: IosAcademicWidgetSharedFlags? = null,
+    private val syncMonthsCount: Int = 6,
 ) {
     private val syncMutex = Mutex()
 
@@ -63,6 +64,15 @@ class IosAcademicWidgets(
         persist(previous.copy(timetable = sorted, timetableFetchedAt = currentMillis()))
     }
 
+    fun recordDeadlines(term: String, deadlines: List<AcademicWidgetDeadline>) {
+        if (com.icecream.kwklasplus.core.demo.DemoSession.active) return
+        refreshIdentity()
+        val owner = owner()
+        if (owner.isBlank() || identityTerm() != term) return
+        val previous = snapshot() ?: AcademicWidgetSnapshot(owner, term)
+        persist(AcademicWidgetSnapshotPolicy.applyDeadlines(previous, deadlines, currentMillis()))
+    }
+
     suspend fun syncCalendar(userAgent: String): Boolean = syncMutex.withLock {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) return@withLock false
         refreshIdentity()
@@ -71,16 +81,15 @@ class IosAcademicWidgets(
         val startedRevision = flags?.revision()
         val sync = calendarSync ?: return false
         if (owner.isBlank()) return false
-        val range = currentMonthRange()
-        val month = range.first.take(7)
+        val monthRanges = monthlySyncRanges(monthsCount = syncMonthsCount)
+        val month = monthRanges.first().first.take(7)
         val result = try {
             val checkpoint = sync.checkpoint()
-            sync.sync(
+            sync.syncMonths(
                 credential(),
                 session(),
                 KlasUserAgent.fromPlatform(userAgent),
-                range.first,
-                range.second,
+                monthRanges,
                 checkpoint,
             )
         } catch (cause: kotlinx.coroutines.CancellationException) {
@@ -123,12 +132,14 @@ class IosAcademicWidgets(
         if (updated == null) {
             if (previous != null) clear()
         } else if (previous != null && updated != previous) {
+            IosDdayWidgetStore().clearAccountBound(owner)
             persist(updated)
         }
     }
 
     fun clear() {
         store.clear()
+        IosDdayWidgetStore().clearAccountBound("")
         flags?.writeIdentity(null, null)
         flags?.clearCookieSyncNeeded()
         reloader?.reload()
@@ -170,10 +181,13 @@ class IosAcademicWidgets(
         timetableFetchedAt = display.timetableFetchedAt,
         month = display.month,
         calendar = display.events?.map {
-            CalendarEvent(it.id, it.title, it.start, it.end, "", it.color, "")
+            CalendarEvent(it.id, it.title, it.start, it.end, it.kind, it.color, "")
         },
         calendarFetchedAt = display.calendarFetchedAt,
         calendarStatus = display.calendarStatus,
+        deadlines = display.deadlines,
+        deadlinesFetchedAt = display.deadlinesFetchedAt,
+        deadlinesStatus = display.deadlinesStatus,
     )
 
     private fun owner(): String {
@@ -185,7 +199,7 @@ class IosAcademicWidgets(
 
     private fun currentMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
-    private fun currentMonthRange(): Pair<String, String> {
+    private fun monthlySyncRanges(monthsCount: Int): List<Pair<String, String>> {
         val calendar = NSCalendar.currentCalendar
         calendar.timeZone = NSTimeZone.localTimeZone
         val now = NSDate()
@@ -196,14 +210,18 @@ class IosAcademicWidgets(
         comps.hour = 0
         comps.minute = 0
         comps.second = 0
-        val start = calendar.dateFromComponents(comps) ?: now
-        val next = calendar.dateByAddingUnit(NSCalendarUnitMonth, 1, start, 0u) ?: start
-        val end = calendar.dateByAddingUnit(NSCalendarUnitDay, -1, next, 0u) ?: start
+        val baseStart = calendar.dateFromComponents(comps) ?: now
         val formatter = NSDateFormatter()
         formatter.locale = NSLocale(localeIdentifier = "en_US_POSIX")
         formatter.timeZone = NSTimeZone.localTimeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.stringFromDate(start) to formatter.stringFromDate(end)
+        val count = monthsCount.coerceAtLeast(1)
+        return (0 until count).map { offset ->
+            val start = calendar.dateByAddingUnit(NSCalendarUnitMonth, offset.toLong(), baseStart, 0u) ?: baseStart
+            val next = calendar.dateByAddingUnit(NSCalendarUnitMonth, 1, start, 0u) ?: start
+            val end = calendar.dateByAddingUnit(NSCalendarUnitDay, -1, next, 0u) ?: start
+            formatter.stringFromDate(start) to formatter.stringFromDate(end)
+        }
     }
 
     @OptIn(ExperimentalForeignApi::class)
