@@ -144,3 +144,32 @@ iOS에 아직 없는 것(M7-004): `VideoBridgeHost`, `IosVideoLegacyBridgeComman
 - Video holder: inline media, user-gesture 없음, PIP 허용. `decidePolicy`에 `KlasContentOriginPolicy` 허용.
 - `Info.plist` `UIBackgroundModes=audio`, playback `AVAudioSession`.
 - 시뮬레이터: 목록·열기·JS 제어. 실기기: 재생, 이어보기, 진도, PIP, 잠금 화면, 중단 복구.
+
+## 후속 결정: iOS 단일 KLAS WebView 통합 및 Android 미디어 컨트롤 (2026-12-29)
+
+### 배경
+원본 KLAS 뷰어 페이지 소스를 확인한 결과, 진도 저장(`UpdateProgress.do`)과 중복 수강 확인(`ChkLctreCntntsView.do`)은 `document.hidden` 검사 없이 60초 `setInterval`로 동작하며, `chkOpen()`이 `<iframe id="LEARN_IFRAME">`에 강의 플레이어(`https://kwcommons.kw.ac.kr/em/...` 등 `*.kw.ac.kr`)를 직접 로드한다.
+
+- **iOS 문제**: 기존 3-WebView 구조에서는 `videoHolder`만 미디어·PiP `ProcessAssertion`을 보유하고, 별도 `WKWebView`인 `klasHolder`는 `VideoView` dismiss 시 `UIWindow`에서 분리되고 백그라운드 전환 시 별도 `WebContent` 프로세스가 iOS에 의해 동결(`isFreezable=1`)될 위험이 있었다. 또한 진도 저장 API를 네이티브에서 직접 호출하는 방식은 출석 어뷰징 소지가 있어 채택하지 않는다.
+- **Android 문제**: 재생 중 `KLASListLayout`을 `View.GONE`으로 숨겨 Chromium hidden 타이머 스로틀링 위험이 있었고, 화면 꺼짐·Doze 대응 `mediaPlayback` Foreground Service와 시스템 Media Controls가 없었다.
+
+### 결정
+
+1. **iOS 실강의 재생: 단일 `klasHolder` `WKWebView` + `#LEARN_IFRAME`(`WKFrameInfo`) 제어**
+   - 실강의 재생(`!DemoSession.active`)에서는 `videoHolder`에 영상 URL을 중복 로드하지 않고, `klasHolder` 내부의 `#LEARN_IFRAME`에서 원본 영상을 그대로 재생·PiP 진입한다.
+   - `klas.kw.ac.kr`과 `*.kw.ac.kr`(`kwcommons.kw.ac.kr`, `vod.kw.ac.kr` 등)은 동일 eTLD+1(`kw.ac.kr`)이자 같은 `WebPageProxy` 내부에 있으므로, PiP·오디오 재생 중 `klas.kw.ac.kr`의 `WebContent` 프로세스가 함께 유지된다.
+   - 메인 프레임에는 `.antopbak` 숨김 및 `#LEARN_IFRAME` 전체 크기 고정 CSS를 주입하고, 서브프레임에는 `WKUserScript(..., forMainFrameOnly: false)`로 레이아웃·상태 감시 스크립트를 주입한다.
+   - 기존 Bridge v1(`KlasNativeBridgeNative`)의 **main-frame-only 계약은 변경하지 않는다.** 대신 서브프레임 상태 보고 전용 내부 채널(`klasEmbeddedPlayer`)을 별도로 두고, `!isMainFrame` + `KlasContentOriginPolicy.isTrustedVideoUrl` (`https://*.kw.ac.kr`) + 허용 이벤트(`frameReady`, `playerStates`) 및 길이 제한을 네이티브에서 강제한다. `duplicateWindow` 이벤트는 `isMainFrame` + `klas.kw.ac.kr`에서만 수락한다.
+   - SwiftUI 오버레이 제어 명령(`PlayerWebScripts`)은 캡처한 `WKFrameInfo`를 대상으로 `WKWebView.evaluateJavaScript(_:in:contentWorld:)`로 실행해 기존 `_seekLimit`·배속·전체화면·PiP 계약을 유지한다.
+   - `HomeRootView`의 `BackgroundPipWebHost`가 PiP 중 `VideoView`가 닫혀도 `klasHolder.webView`를 `UIWindow`에 유지하며, 타 과목 온라인 강의 목록 진입 시 진행 중인 PiP `activeVideoModel`을 즉시 폐기하지 않는다.
+   - 10초 `receiveVideoData` heartbeat와 OS 백그라운드 체류 시간을 비교해 OS 중단·`WebContent` 종료 시 포그라운드 복귀 안내를 표시한다. `klasHolder`가 뷰어 페이지에서 종료될 때는 POST 뷰어를 깨뜨리는 자동 `reload()`를 막는다.
+   - **외부 도메인 fallback 및 롤백**: `#LEARN_IFRAME`이 `*.kw.ac.kr` 이외의 외부 도메인인 경우 커스텀 오버레이를 숨기고 `klasHolder` 원본 뷰어를 그대로 노출한다. 데모 모드는 기존 `videoHolder` 경로를 유지하며, `VideoScreenModel.useEmbeddedKlasPlayer = false`로 즉시 이전 2-WebView 경로로 롤백할 수 있다.
+
+2. **Android: 현행 3-WebView 유지 + 가시성 보강 + 공식 Media Controls**
+   - Android WebView에는 임의 cross-origin iframe에 직접 JS를 실행하는 공개 `WKFrameInfo` 대응 API가 없고 기존 Activity PiP 경로가 안정적이므로 3-WebView 구조를 유지한다.
+   - 재생 중 `KLASListLayout`을 불투명 검정 `videoPlayerLayout` 뒤에서 `View.VISIBLE`로 유지하고 `BackgroundWebView.onVisibilityChanged`를 보강해 Chromium hidden 타이머 스로틀링을 방지한다.
+   - PiP 중 `KLASWebView.onJsAlert`가 다이얼로그로 JS를 블로킹하지 않도록 즉시 확인 + 토스트로 처리한다.
+   - `LecturePlaybackService`(`foregroundServiceType="mediaPlayback"`)를 추가해 `MediaSession` + `Notification.MediaStyle` 기반 공식 시스템 Media Controls(재생/일시정지·시크바·±10초·강의 종료)를 제공한다. 앱 잠금이 켜진 경우 `VISIBILITY_PRIVATE` + 일반 `publicVersion`으로 잠금화면 노출을 제한한다.
+
+### 남은 실기기 검증
+- 실제 KLAS 계정으로 Android(화면 꺼짐·Media Controls·PiP) 및 iOS(홈 화면·타 앱·잠금 화면 PiP 2~3분 이상) 재생 후 KLAS 서버에 반영되는 진도율(`UpdateProgress.do`)과 중복 수강(`ChkLctreCntntsView.do`) 동작 확인.

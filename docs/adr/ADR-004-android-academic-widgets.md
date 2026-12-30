@@ -58,3 +58,7 @@ flowchart LR
 공통 로직은 계정/학기 무효화, 주말 파싱, 월간 겹침 막대, 빈 일정·실패·재인증, 과목별 색상 중복 방지와 light/dark 대비를 테스트한다. Android JVM/소스 컴파일은 렌더링 정책·초기 조회·크기 분기와 리소스 연결을 확인한다. 실기기에서는 런처별 1~4칸 크기, 회전, 라이트/다크, 앱 잠금 성공·취소, 첫 추가·수동 갱신·오프라인·월 변경·절전·재부팅·로그아웃을 확인해야 한다. 에뮬레이터 실행과 APK 생성은 사용자 요청에 따라 이 작업에서 수행하지 않는다.
 
 Android 빌드 38과 iOS 빌드 10부터 학사 위젯은 통합 시간표 경로 `/timetableTab`을 열고 위젯 종류에 맞게 `mode=timetable` 또는 `mode=calendar`를 전달한다. 기존 위젯 URI와 잠금 해제 경로는 유지한다. [ADR-007](ADR-007-native-home-navigation.md#시간표와-공지-탭)
+
+## 온라인 강의 재생 중 위젯 진입
+
+위젯의 `NEW_TASK`가 강의 PiP 태스크를 선택하면 그 안에서 앱이 열리고 재생이 중단된다. `WidgetEntryActivity`는 별도 affinity에서 잠금을 확인한다. PiP 재생 중에는 현재 플레이어 태스크를 제외하고 전환 전 태스크 또는 기존 홈·인증 태스크에 `MainActivity`를 실행한다. 재사용할 수 없으면 새 태스크로 연다. 강의가 없는 경우에는 기존 앱 affinity로 진입한다. `AcademicWidgetsTest`에서 홈 이동 후 두 위젯의 PendingIntent와 재생 소유권을 확인한다.

@@ -95,3 +95,7 @@ Xcode 27.1 (27A9275), iOS 27.0 시뮬레이터에서 확인했다.
 WidgetKit 갱신 예산, 최초 조회 및 정확한 분 단위 표시는 Android JobScheduler/RemoteViews와 달리 OS가 통제한다. 이 차이는 구현 후 실기기 결과를 기록하고 패리티 매트릭스에 승인 차이로 명시한다.
 
 Android 빌드 38과 iOS 빌드 10부터 학사 위젯은 통합 시간표 경로 `/timetableTab`을 열고 위젯 종류에 맞게 `mode=timetable` 또는 `mode=calendar`를 전달한다. 기존 위젯 URI와 잠금 해제 경로는 유지한다. [ADR-007](ADR-007-native-home-navigation.md#시간표와-공지-탭)
+
+## 온라인 강의 재생 중 위젯 진입
+
+인증과 잠금 해제 후 위젯 탭을 선택하고 홈 위에 쌓인 강의 경로를 비운다. 인라인 강의가 재생 중이면 [ADR-001](ADR-001-ios-player-pip.md)의 WebKit PiP를 요청하고 실제 모드가 바뀔 때까지 화면을 유지한다. 이미 PiP 상태이면 재요청하지 않는다. 미지원 또는 1초 이내에 전환을 확인하지 못한 경우 강의를 일시정지하고 위젯 탭을 표시한다. `IosVideoHostTests`에서 성공·미지원·거절·기존 PiP를 검증한다.

@@ -47,6 +47,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.gms.common.util.DeviceProperties.isTablet
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import com.icecream.kwklasplus.feature.player.handleLectureCopyrightNotice
 import com.icecream.kwklasplus.core.attendance.QrAttendancePayloadCodec
 import com.icecream.kwklasplus.core.attendance.QrPreparationRequest
 import com.icecream.kwklasplus.core.attendance.QrPreparationResult
@@ -317,6 +318,7 @@ class LectureActivity : AppCompatActivity() {
                 message: String?,
                 result: JsResult?
             ): Boolean {
+                if (handleLectureCopyrightNotice(url, message, result)) return true
                 if (com.icecream.kwklasplus.core.demo.DemoSession.active &&
                     message == "데모 모드에서는 학교 페이지를 사용할 수 없어요.") {
                     result?.confirm()

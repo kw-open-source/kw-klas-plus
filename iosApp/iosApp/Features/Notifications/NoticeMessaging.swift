@@ -215,7 +215,7 @@ final class NoticePresentation: ObservableObject {
         guard let scene = activatedScene ?? scenes.first(where: { $0.activationState == .foregroundActive })
             ?? scenes.first(where: { $0.activationState == .foregroundInactive }) else { return }
         presentedID = notice.id
-        player?.prepareForPublicNotice()
+        player?.requestAutomaticPictureInPicture()
         if !notice.inApp {
             hideReader()
             openBrowser(notice.url) { opened in

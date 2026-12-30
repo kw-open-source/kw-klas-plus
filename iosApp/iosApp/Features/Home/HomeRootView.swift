@@ -1,5 +1,7 @@
 import Shared
 import SwiftUI
+import UIKit
+import WebKit
 
 struct HomeRootView: View {
     @StateObject private var coordinator: HomeCoordinator
@@ -28,11 +30,19 @@ struct HomeRootView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $coordinator.path) {
-            homeContent
-                .navigationDestination(for: HomeDestination.self) { destination in
-                    pushedScreen(destination)
-                }
+        ZStack {
+            // PiP 중 VideoView가 닫혀도 KLAS 원본 뷰어·플레이어 WKWebView를 UIWindow에 계속 연결해 둔다.
+            BackgroundPipWebHost(model: coordinator.activeBackgroundVideoModel)
+                .frame(width: 320, height: 180)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            NavigationStack(path: $coordinator.path) {
+                homeContent
+                    .navigationDestination(for: HomeDestination.self) { destination in
+                        pushedScreen(destination)
+                    }
+            }
         }
         .interactivePopGesture()
         .preferredColorScheme(coordinator.colorScheme)
@@ -48,6 +58,10 @@ struct HomeRootView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 coordinator.onForeground()
+            }
+            if let active = coordinator.activeVideoModel,
+               coordinator.presentedVideoModel !== active {
+                active.handleScenePhase(phase)
             }
         }
         .homeOverlays(coordinator)
@@ -381,5 +395,88 @@ private struct NoticePromptSheet: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+private struct BackgroundPipWebHost: UIViewRepresentable {
+    let model: VideoScreenModel?
+
+    func makeUIView(context: Context) -> BackgroundPipHostContainerView {
+        let view = BackgroundPipHostContainerView()
+        view.isUserInteractionEnabled = false
+        view.alpha = 0.01
+        view.clipsToBounds = true
+        return view
+    }
+
+    func updateUIView(_ uiView: BackgroundPipHostContainerView, context: Context) {
+        uiView.sync(model: model)
+    }
+
+    static func dismantleUIView(_ uiView: BackgroundPipHostContainerView, coordinator: ()) {
+        uiView.sync(model: nil)
+    }
+}
+
+private final class BackgroundPipHostContainerView: UIView {
+    private weak var hostedModel: VideoScreenModel?
+    private var ownedWebViews: [WKWebView] = []
+
+    func sync(model: VideoScreenModel?) {
+        hostedModel = model
+        let desired: [WKWebView]
+        if let model {
+            let holders = model.isUsingEmbeddedKlasPlayer
+                ? [model.klasHolder]
+                : [model.klasHolder, model.videoHolder]
+            desired = holders
+                .filter { !$0.isDisposed }
+                .map(\.webView)
+        } else {
+            desired = []
+        }
+
+        for webView in ownedWebViews where !desired.contains(where: { $0 === webView }) {
+            if webView.superview === self {
+                webView.removeFromSuperview()
+            }
+        }
+
+        for webView in desired {
+            attach(webView)
+        }
+        ownedWebViews = desired
+
+        if let model {
+            // NavigationStack pop 애니메이션이 끝난 뒤 webView가 떨어지는 경우를 한 번 더 보정한다.
+            DispatchQueue.main.async { [weak self, weak model] in
+                guard let self, let model, self.hostedModel === model else { return }
+                let holders = model.isUsingEmbeddedKlasPlayer
+                    ? [model.klasHolder]
+                    : [model.klasHolder, model.videoHolder]
+                for holder in holders where !holder.isDisposed {
+                    let webView = holder.webView
+                    if webView.superview == nil {
+                        self.attach(webView)
+                    }
+                }
+            }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for webView in ownedWebViews where webView.superview === self {
+            webView.frame = bounds
+        }
+    }
+
+    private func attach(_ webView: WKWebView) {
+        if webView.superview !== self {
+            addSubview(webView)
+        }
+        webView.alpha = 1
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.frame = bounds
     }
 }

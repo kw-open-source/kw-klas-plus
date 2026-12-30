@@ -253,7 +253,7 @@ object AcademicWidgets {
     fun hasSmallTimetable(context: Context): Boolean =
         ids(context, AcademicWidgetSpec(AcademicWidgetKind.TIMETABLE, AcademicWidgetVariant.COMPACT)).isNotEmpty()
 
-    private fun openApp(context: Context, id: Int, kind: AcademicWidgetKind): PendingIntent = PendingIntent.getActivity(context, id,
+    internal fun openApp(context: Context, id: Int, kind: AcademicWidgetKind): PendingIntent = PendingIntent.getActivity(context, id,
         Intent(context, WidgetEntryActivity::class.java).setData(android.net.Uri.parse(WidgetDestination.valueOf(kind.name).uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
