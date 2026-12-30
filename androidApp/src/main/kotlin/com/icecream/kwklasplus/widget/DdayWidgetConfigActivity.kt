@@ -135,9 +135,9 @@ class DdayWidgetConfigActivity : AppCompatActivity() {
         LaunchedEffect(Unit) {
             val currentMonth = today.take(7)
             val hasFutureMonths = calendarEvents.any { it.targetDate.take(7) > currentMonth }
-            if (calendarEvents.isEmpty() || !hasFutureMonths) {
+            if ((calendarEvents.isEmpty() || !hasFutureMonths) && runtime.needsMultiMonthCalendarSync()) {
                 refreshing = true
-                runtime.syncCalendar(force = true)
+                runtime.syncCalendar(force = true, foregroundRefresh = true)
                 calendarEvents = DdayPolicy.selectableCalendarEvents(runtime.snapshot()?.calendar.orEmpty(), today)
                 refreshing = false
             }
@@ -272,7 +272,7 @@ class DdayWidgetConfigActivity : AppCompatActivity() {
                             onClick = {
                                 refreshing = true
                                 lifecycleScope.launch {
-                                    runtime.syncCalendar(force = true)
+                                    runtime.syncCalendar(force = true, foregroundRefresh = true)
                                     calendarEvents = DdayPolicy.selectableCalendarEvents(runtime.snapshot()?.calendar.orEmpty(), today)
                                     refreshing = false
                                 }

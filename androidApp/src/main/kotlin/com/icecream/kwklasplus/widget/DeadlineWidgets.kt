@@ -254,9 +254,21 @@ class DeadlineWidgetListService : RemoteViewsService() {
                 setTextViewText(R.id.deadline_row_subject, item.item.subjectName)
                 val titlePart = DeadlineWidgets.formatTaskTitle(item)
                 setTextViewText(R.id.deadline_row_meta, "$titlePart · ${item.dueShortText}")
-                setTextViewText(R.id.deadline_row_badge, item.countdownText)
-                setTextColor(R.id.deadline_row_badge, accentText)
-                setInt(R.id.deadline_row_badge, "setBackgroundResource", badgeRes)
+                if (item.isUnder24Hours && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    val base = SystemClock.elapsedRealtime() + item.remainingMillis
+                    setViewVisibility(R.id.deadline_row_badge, View.GONE)
+                    setViewVisibility(R.id.deadline_row_chronometer, View.VISIBLE)
+                    setChronometerCountDown(R.id.deadline_row_chronometer, true)
+                    setChronometer(R.id.deadline_row_chronometer, base, "%s", true)
+                    setTextColor(R.id.deadline_row_chronometer, accentText)
+                    setInt(R.id.deadline_row_chronometer, "setBackgroundResource", badgeRes)
+                } else {
+                    setViewVisibility(R.id.deadline_row_chronometer, View.GONE)
+                    setViewVisibility(R.id.deadline_row_badge, View.VISIBLE)
+                    setTextViewText(R.id.deadline_row_badge, item.countdownText)
+                    setTextColor(R.id.deadline_row_badge, accentText)
+                    setInt(R.id.deadline_row_badge, "setBackgroundResource", badgeRes)
+                }
                 setOnClickFillInIntent(R.id.deadline_row_root, Intent())
             }
         }
