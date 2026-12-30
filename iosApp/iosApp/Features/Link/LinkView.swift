@@ -57,11 +57,17 @@ final class LinkHostAdapter: LinkBridgeHost {
     }
 
     func openWebViewBottomSheet() {
-        Task { @MainActor in model?.isWebBottomSheetOpen = true }
+        Task { @MainActor in
+            model?.isWebBottomSheetOpen = true
+            model?.holder.refreshWebSheetDimming()
+        }
     }
 
     func closeWebViewBottomSheet() {
-        Task { @MainActor in model?.isWebBottomSheetOpen = false }
+        Task { @MainActor in
+            model?.isWebBottomSheetOpen = false
+            model?.holder.refreshWebSheetDimming()
+        }
     }
 
     func completePageLoad() {

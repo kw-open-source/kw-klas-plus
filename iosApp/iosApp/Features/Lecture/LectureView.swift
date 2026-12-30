@@ -325,7 +325,10 @@ final class LectureHostAdapter: LectureBridgeHost {
     }
 
     func setWebBottomSheetOpen(open: Bool) {
-        Task { @MainActor in model?.isWebBottomSheetOpen = open }
+        Task { @MainActor in
+            model?.isWebBottomSheetOpen = open
+            model?.uiHolder.refreshWebSheetDimming()
+        }
     }
 
     func openPage(url: String) {
@@ -415,7 +418,6 @@ struct LectureView: View {
                 KlasLoadingView(message: "불러오는 중")
             }
         }
-        .webSurfaceTopBackground(dimmedBy: model.showingKlas ? nil : model.uiHolder)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -450,6 +452,7 @@ struct LectureView: View {
             enabled: !model.showingKlas && model.klasHolder.shareableFileURL == nil,
             onBack: { model.handleBack(dismiss: { dismiss() }) }
         )
+        .webSurfaceTopBackground(dimmedBy: model.showingKlas ? nil : model.uiHolder)
         .webJavaScriptAlert(model.uiHolder, model.klasHolder, secondaryEnabled: model.showingKlas)
         .webDownloadOverlay(model.uiHolder)
         .webDownloadOverlay(model.klasHolder)

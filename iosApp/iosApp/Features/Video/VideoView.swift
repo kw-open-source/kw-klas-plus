@@ -1337,7 +1337,6 @@ struct VideoView: View {
                     .accessibilityHidden(true)
             }
         }
-        .webSurfaceTopBackground(dimmedBy: showsList ? model.listHolder : nil)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -1364,6 +1363,7 @@ struct VideoView: View {
             secondaryEnabled: model.isKlasConfirmPresentationEnabled
         )
         .webJavaScriptAlert(model.videoHolder, enabled: model.isPlayerVisible)
+        .webSurfaceTopBackground(dimmedBy: showsList ? model.listHolder : nil)
         .webDownloadOverlay(model.listHolder)
         .webDownloadOverlay(model.klasHolder)
         .interactivePopGesture(

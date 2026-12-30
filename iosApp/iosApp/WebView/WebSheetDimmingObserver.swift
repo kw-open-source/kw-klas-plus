@@ -39,8 +39,7 @@ final class WebSheetDimmingObserver: NSObject, WKScriptMessageHandler {
         guard let owner, !owner.isDisposed,
               case .ready = owner.navigationState.loadPhase,
               let url = view.url,
-              let origin = URL(string: KlasUrls.shared.KLAS_PLUS_BASE),
-              url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port
+              Self.matchesProductOrigin(url)
         else { return }
 
         revision += 1
@@ -48,35 +47,79 @@ final class WebSheetDimmingObserver: NSObject, WKScriptMessageHandler {
         let generation = owner.navigationGeneration
         view.evaluateJavaScript("globalThis.klasWebSheetOpacity?.() ?? 0", in: nil, in: Self.contentWorld) { [weak self, weak view] result in
             guard let self, let owner = self.owner, !owner.isDisposed,
-                  owner.navigationGeneration == generation, self.revision == request, view?.url == url,
+                  owner.navigationGeneration == generation, self.revision == request,
+                  let currentURL = view?.url, Self.matchesProductOrigin(currentURL),
                   case .ready = owner.navigationState.loadPhase,
                   case let .success(value) = result,
-                  let opacity = value as? Double, (0...1).contains(opacity)
+                  let opacity = value as? Double, opacity.isFinite, (0...1).contains(opacity)
             else { return }
             owner.setWebSheetDimOpacity(opacity)
         }
     }
 
+    private static func matchesProductOrigin(_ url: URL) -> Bool {
+        guard let origin = URL(string: KlasUrls.shared.KLAS_PLUS_BASE) else { return false }
+        return url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
+            && url.user == nil && url.password == nil
+    }
+
     private static func source(productOrigin: String) -> String {
         #"""
         (() => {
-          if (window.top !== window || location.origin !== \#(productOrigin) || !document.body) return;
+          if (window.top !== window || location.origin !== \#(productOrigin)) return;
 
-          const selector = '.vaul-overlay[data-vaul-overlay]';
+          const vaulSelector = '.vaul-overlay[data-vaul-overlay]';
+          function blackAlpha(color) {
+            const match = color.match(/^rgba?\(\s*0\s*,\s*0\s*,\s*0(?:\s*,\s*([\d.]+))?\s*\)$/) ||
+              color.match(/^rgb\(\s*0\s+0\s+0(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/);
+            if (!match) return 0;
+            if (match[1] === undefined) return 1;
+            const raw = Number(match[1]);
+            const value = match[2] === '%' ? raw / 100 : raw;
+            return Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0;
+          }
+
+          function visibleAlpha(el) {
+            const style = getComputedStyle(el);
+            if (style.display === 'none' || style.visibility !== 'visible') return 0;
+            return blackAlpha(style.backgroundColor) * Number(style.opacity);
+          }
+
+          function isFullscreenModalBackdrop(el) {
+            if (!(el instanceof Element) || el.matches(vaulSelector) || el.id === '__next') return false;
+            const style = getComputedStyle(el);
+            if (style.position !== 'fixed' || style.display === 'none' || style.visibility === 'hidden') return false;
+            const alpha = visibleAlpha(el);
+            if (alpha <= 0 || alpha >= 1) return false;
+            const rect = el.getBoundingClientRect();
+            if (window.innerWidth > 0 && window.innerHeight > 0) {
+              return rect.top <= 1 && rect.left <= 1 &&
+                rect.width >= window.innerWidth - 1 && rect.height >= window.innerHeight - 1;
+            }
+            return style.top === '0px' && style.bottom === '0px' && style.left === '0px' && style.right === '0px';
+          }
+
           function opacity() {
             let remaining = 1;
-            for (const overlay of document.querySelectorAll(selector)) {
+            const seen = new Set();
+            for (const overlay of document.querySelectorAll(vaulSelector)) {
               if (overlay.dataset.state !== 'open' ||
                   (overlay.dataset.vaulSnapPoints === 'true' && overlay.dataset.vaulSnapPointsOverlay !== 'true')) continue;
-              const tint = getComputedStyle(overlay).backgroundColor;
-              const alpha = tint.match(/^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*([\d.]+)\s*\)$/);
-              remaining *= 1 - Number(alpha?.[1] ?? 0);
+              seen.add(overlay);
+              remaining *= 1 - visibleAlpha(overlay);
+            }
+            if (document.body) {
+              for (const child of document.body.children) {
+                if (seen.has(child) || !isFullscreenModalBackdrop(child)) continue;
+                remaining *= 1 - visibleAlpha(child);
+              }
             }
             return 1 - remaining;
           }
 
           globalThis.klasWebSheetOpacity = opacity;
           let previous = 0;
+          let pendingFrame = 0;
           function publish() {
             const current = opacity();
             if (current === previous) return;
@@ -84,23 +127,55 @@ final class WebSheetDimmingObserver: NSObject, WKScriptMessageHandler {
             window.webkit.messageHandlers.klasWebSheetDimming.postMessage(null);
           }
 
-          function containsOverlay(node) {
-            return node instanceof Element && (node.matches(selector) || node.querySelector(selector));
+          function schedulePublish() {
+            publish();
+            if (pendingFrame) return;
+            pendingFrame = requestAnimationFrame(() => {
+              pendingFrame = 0;
+              publish();
+            });
           }
 
-          new MutationObserver(records => {
-            if (records.some(record => record.type === 'attributes'
-              ? record.target.matches(selector)
-              : Array.from(record.addedNodes).some(containsOverlay) ||
-                Array.from(record.removedNodes).some(containsOverlay))) publish();
-          }).observe(document.body, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['data-state', 'data-vaul-snap-points', 'data-vaul-snap-points-overlay']
-          });
+          function containsOverlay(node) {
+            return node instanceof Element && (
+              node.matches('[data-vaul-overlay]') ||
+              node.querySelector('[data-vaul-overlay]') ||
+              node.parentElement === document.body
+            );
+          }
 
-          publish();
+          function start() {
+            if (!document.body) return;
+            const attributes = new MutationObserver(schedulePublish);
+            function observeBackdrops() {
+              attributes.disconnect();
+              for (const el of document.querySelectorAll('body > *, [data-vaul-overlay]')) {
+                attributes.observe(el, {
+                  attributes: true,
+                  attributeFilter: ['class', 'style', 'hidden', 'data-state', 'data-vaul-snap-points', 'data-vaul-snap-points-overlay']
+                });
+              }
+              schedulePublish();
+            }
+            new MutationObserver(records => {
+              if (records.some(record => record.type === 'attributes' || record.target === document.body ||
+                  Array.from(record.addedNodes).some(containsOverlay) ||
+                  Array.from(record.removedNodes).some(containsOverlay))) observeBackdrops();
+            }).observe(document.body, {
+              childList: true, subtree: true, attributes: true, attributeFilter: ['data-vaul-overlay']
+            });
+            for (const event of ['transitionend', 'transitioncancel', 'animationend', 'animationcancel']) {
+              document.addEventListener(event, e => {
+                if (e.target.parentElement === document.body || e.target.matches?.(vaulSelector)) schedulePublish();
+              }, true);
+            }
+            observeBackdrops();
+            window.addEventListener('load', () => publish());
+            publish();
+          }
+
+          if (document.body) start();
+          else document.addEventListener('DOMContentLoaded', start, { once: true });
         })();
         """#
     }

@@ -414,6 +414,12 @@ final class WebViewHolder: NSObject, ObservableObject {
         webSheetDimOpacity = opacity
     }
 
+    @MainActor
+    func refreshWebSheetDimming() {
+        guard !isDisposed, let view = _webView else { return }
+        webSheetDimmingObserver.refresh(from: view)
+    }
+
     func dispose() {
         guard !isDisposed else { return }
         isDisposed = true

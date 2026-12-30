@@ -112,6 +112,7 @@ final class HomeCoordinator: ObservableObject {
     private var idCardRequestGeneration = 0
     @Published private(set) var currentTab = "" {
         didSet {
+            if currentTab != oldValue { resetWebSheet() }
             if currentTab == "menu" && oldValue != "menu" {
                 contextualSetup.offer(.library, configured: libraryService.hasConfiguredCredentials())
             }
@@ -313,6 +314,7 @@ final class HomeCoordinator: ObservableObject {
 
     func reloadCurrentTab(usingOverlay: Bool = false) {
         guard let holder = homeHolder else { return }
+        resetWebSheet()
         let tab = currentTab.isEmpty ? "feed" : currentTab
         currentTab = tab
         if !hasPresentedHome { entryRenderTimedOut = false }
@@ -327,6 +329,16 @@ final class HomeCoordinator: ObservableObject {
         holder.load(ProductWebUrls.shared.homeTab(tab: tab, yearHakgi: yearHakgi))
     }
 
+    fileprivate func resetWebSheet() {
+        guard isWebBottomSheetOpen else { return }
+        isWebBottomSheetOpen = false
+        endIdCardModalIfNeeded()
+        if let holder = homeHolder, !holder.isDisposed {
+            holder.webView.allowsBackForwardNavigationGestures = !isSearchOverlayOpen
+            holder.refreshWebSheetDimming()
+        }
+    }
+
     func handleHomeNavigation(_ state: WebNavigationState) {
         switch state.loadPhase {
         case .ready(let url):
@@ -337,16 +349,18 @@ final class HomeCoordinator: ObservableObject {
                 injectHomePageLoad()
             }
         case .failed:
+            resetWebSheet()
             entryRenderTimeout?.cancel()
             entryRenderTimedOut = false
             refreshPhase = .idle
             isPageLoading = false
         case .loading:
+            resetWebSheet()
             if !hasPresentedHome, let holder = homeHolder {
                 observeEntryNavigation(holder)
             }
         case .idle, .disposed:
-            break
+            resetWebSheet()
         }
     }
 
@@ -1110,6 +1124,7 @@ final class HomeCoordinator: ObservableObject {
         entryBridgeGeneration = nil
         entryRenderGeneration = nil
         entryRenderTimedOut = false
+        resetWebSheet()
         homeHolder?.dispose()
         let adapter = HomeBridgeHostAdapter(coordinator: self)
         homeHost = adapter
@@ -1120,6 +1135,10 @@ final class HomeCoordinator: ObservableObject {
         holder.onNavigationStateChange = { [weak self, weak holder] state in
             guard let self, let holder, self.homeHolder === holder else { return }
             self.handleHomeNavigation(state)
+        }
+        holder.onWebContentProcessDidTerminate = { [weak self, weak holder] in
+            guard let self, let holder, self.homeHolder === holder else { return }
+            self.resetWebSheet()
         }
         homeHolder = holder
     }
@@ -1452,14 +1471,13 @@ final class HomeBridgeHostAdapter: HomeBridgeHost {
         Task { @MainActor in
             coordinator?.isWebBottomSheetOpen = true
             coordinator?.homeHolder?.webView.allowsBackForwardNavigationGestures = false
+            coordinator?.homeHolder?.refreshWebSheetDimming()
         }
     }
 
     func closeWebViewBottomSheet() {
         Task { @MainActor in
-            coordinator?.endIdCardModalIfNeeded()
-            coordinator?.isWebBottomSheetOpen = false
-            coordinator?.homeHolder?.webView.allowsBackForwardNavigationGestures = coordinator?.isSearchOverlayOpen != true
+            coordinator?.resetWebSheet()
         }
     }
 

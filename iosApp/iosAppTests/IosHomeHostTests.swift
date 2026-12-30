@@ -506,6 +506,23 @@ final class IosHomeHostTests: XCTestCase {
     }
 
     @MainActor
+    func testSheetFallbackResetsWhenHomeDocumentOrTabChanges() throws {
+        let coordinator = makeHomeCoordinator()
+        defer { coordinator.dispose() }
+        coordinator.handleBootstrap(Self.readyHomeResult())
+        let holder = try XCTUnwrap(coordinator.homeHolder)
+        coordinator.isWebBottomSheetOpen = true
+        coordinator.switchToTab("menu")
+        XCTAssertFalse(coordinator.isWebBottomSheetOpen)
+        coordinator.isWebBottomSheetOpen = true
+        coordinator.reloadCurrentTab()
+        XCTAssertFalse(coordinator.isWebBottomSheetOpen)
+        coordinator.isWebBottomSheetOpen = true
+        holder.handleWebContentProcessDidTerminate()
+        XCTAssertFalse(coordinator.isWebBottomSheetOpen)
+    }
+
+    @MainActor
     func testReloadCurrentTabBypassesSameTabGuard() {
         let coordinator = makeHomeCoordinator()
         defer { coordinator.dispose() }

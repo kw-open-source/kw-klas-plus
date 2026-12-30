@@ -92,6 +92,15 @@ final class WebSheetDimmingTests: XCTestCase {
             """, baseURL: origin)
         await fulfillment(of: [ready], timeout: 10)
 
+        try await changeOverlay(in: holder, script: """
+            const modal = document.createElement('div');
+            modal.id = 'modal';
+            modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);opacity:0.5';
+            document.body.appendChild(modal)
+            """, expected: 0.3)
+        try await changeOverlay(in: holder, script: "document.getElementById('modal').style.opacity = '0'", expected: 0)
+        let adjust = try await holder.webView.evaluateJavaScript("getComputedStyle(document.documentElement).webkitTextSizeAdjust")
+        XCTAssertEqual(adjust as? String, "100%")
         try await changeOverlay(in: holder, script: "first.dataset.state = 'open'", expected: 0.4)
         try await changeOverlay(in: holder, script: "second.dataset.state = 'open'", expected: 0.64)
         try await changeOverlay(in: holder, script: "second.remove()", expected: 0.4)
@@ -115,6 +124,7 @@ final class WebSheetDimmingTests: XCTestCase {
         let root = UIHostingController(
             rootView: WebViewContainer(webView: holder.webView).webSurfaceTopBackground(dimmedBy: holder)
         )
+        root.additionalSafeAreaInsets = UIEdgeInsets(top: 12, left: 0, bottom: 32, right: 72)
         window.rootViewController = root
         window.makeKeyAndVisible()
         holder.setWebSheetDimOpacity(0.4)
@@ -128,6 +138,11 @@ final class WebSheetDimmingTests: XCTestCase {
         let scrim = try XCTUnwrap(findScrim(in: root.view))
         scrim.layoutIfNeeded()
         let fill = try XCTUnwrap(scrim.layer.sublayers?.first)
+        let trailing = try XCTUnwrap(scrim.layer.sublayers?.last)
+        let side = scrim.convert(trailing.frame, to: window)
+        XCTAssertEqual(side.maxX, window.bounds.maxX, accuracy: 0.5)
+        XCTAssertEqual(side.maxY, window.bounds.maxY, accuracy: 0.5)
+        XCTAssertEqual(side.minX, holder.webView.convert(holder.webView.bounds, to: window).maxX, accuracy: 0.5)
         XCTAssertGreaterThan(fill.frame.height, 0)
         XCTAssertEqual(fill.frame.maxY, holder.webView.convert(holder.webView.bounds, to: scrim).minY, accuracy: 0.5)
     }
