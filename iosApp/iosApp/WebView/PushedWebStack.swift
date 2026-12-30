@@ -27,15 +27,15 @@ struct PushedWebStack: View {
                 )
             }
         }
-        .webSurfaceTopBackground(dimmedBy: holder)
         .navigationTitle("")
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: onBack) {
-                    Image(systemName: "chevron.left")
+                    Label("뒤로", systemImage: "chevron.left")
                 }
+                .accessibilityIdentifier("toolbar_web_back")
             }
             if holder.shareableFileURL != nil {
                 ToolbarItem(placement: .klasPinnedTrailing) {
@@ -48,6 +48,7 @@ struct PushedWebStack: View {
             }
         }
         .floatingWebBack(holder: holder, onBack: onBack)
+        .webSurfaceTopBackground(dimmedBy: holder)
         .webJavaScriptAlert(holder)
         .webDownloadOverlay(holder)
         .interactivePopGesture(

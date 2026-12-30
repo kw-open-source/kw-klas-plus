@@ -19,6 +19,7 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
     private let hashLock = NSLock()
     private var hashKey: Data?
     private var refreshScheduleVersion = 0
+    private var scheduleCompletions: [() -> Void] = []
     #if DEBUG
     private var debugRefreshTask: IosReminderRefreshTask?
     private var debugBackgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -41,14 +42,16 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
         BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.taskId, using: .main) { task in
             guard let refresh = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
             self.install()
-            self.scheduleRefresh()
             var completed = false
             let run = IosReminderRuntime.shared.refresh { result in
                 guard !completed else { return }
-                completed = true
                 self.logDeliveryState()
                 if result != "ok" { SentryTelemetry.log(.reminderRefreshFailed) }
-                refresh.setTaskCompleted(success: result == "ok")
+                self.scheduleRefresh {
+                    guard !completed else { return }
+                    completed = true
+                    refresh.setTaskCompleted(success: result == "ok")
+                }
             }
             refresh.expirationHandler = {
                 SentryTelemetry.log(.reminderRefreshExpired)
@@ -124,21 +127,28 @@ final class AcademicReminderHost: NSObject, IosReminderHost, UNUserNotificationC
     func cancelRefresh() {
         refreshScheduleVersion += 1
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskId)
+        finishScheduling()
     }
-    func scheduleRefresh() {
-        guard installed else { return }
-        if DemoSession.shared.active { return }
+    private func finishScheduling() {
+        let completions = scheduleCompletions
+        scheduleCompletions.removeAll()
+        completions.forEach { $0() }
+    }
+    func scheduleRefresh(completion: (() -> Void)? = nil) {
+        guard installed, !DemoSession.shared.active else { completion?(); return }
+        if let completion { scheduleCompletions.append(completion) }
         refreshScheduleVersion += 1
         let version = refreshScheduleVersion
         IosReminderRuntime.shared.isEnabled { enabled in
             guard version == self.refreshScheduleVersion else { return }
             guard enabled.boolValue else {
-                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.taskId)
+                self.cancelRefresh()
                 return
             }
             BGTaskScheduler.shared.getPendingTaskRequests { requests in
                 DispatchQueue.main.async {
                     guard version == self.refreshScheduleVersion else { return }
+                    defer { self.finishScheduling() }
                     let nextDate = Date(timeIntervalSinceNow: Self.refreshInterval)
                     if let pending = requests.first(where: { $0.identifier == Self.taskId }),
                        pending.earliestBeginDate == nil || pending.earliestBeginDate! <= nextDate { return }

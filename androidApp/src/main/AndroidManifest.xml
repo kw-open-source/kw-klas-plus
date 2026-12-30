@@ -128,6 +128,7 @@
         </receiver>
         <receiver android:name=".widget.WidgetDisplayReceiver" android:exported="false" />
         <activity android:name=".widget.WidgetEntryActivity" android:exported="false"
+            android:taskAffinity="${applicationId}.widget" android:excludeFromRecents="true"
             android:theme="@style/Theme.KWQRCheckin" />
         <activity
             android:name=".LockActivity"
@@ -154,6 +155,10 @@
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="false"
             android:supportsPictureInPicture="true" />
+        <service
+            android:name=".feature.player.LecturePlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <activity
             android:name=".LibraryQRWidgetActivity"
             android:taskAffinity="${applicationId}.libraryqr"

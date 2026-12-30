@@ -88,6 +88,30 @@ final class HomeTabControllerTests: XCTestCase {
         XCTAssertNil(holder.webView.superview)
     }
 
+    private func hasSideBar(_ traits: UITraitCollection) -> Bool {
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *) { return traits.verticalBarEdge != .unspecified }
+        #endif
+        return false
+    }
+
+    func testExtraHomeInsetOnlyForWideSideBarLayout() {
+        let wide = CGSize(width: 951, height: 669)
+        let narrow = CGSize(width: 466, height: 678)
+        XCTAssertEqual(HomeTabController.extraHomeInset(size: wide, safeTop: 0, hasSideBar: true), 16)
+        XCTAssertEqual(HomeTabController.extraHomeInset(size: wide, safeTop: 24, hasSideBar: true), 0)
+        XCTAssertEqual(HomeTabController.extraHomeInset(size: narrow, safeTop: 0, hasSideBar: true), 0)
+        XCTAssertEqual(HomeTabController.extraHomeInset(size: wide, safeTop: 0, hasSideBar: false), 0)
+    }
+
+    private func expectedTop(in controller: HomeTabController) -> CGFloat {
+        let inset = controller.view.safeAreaInsets.top
+        if hasSideBar(controller.traitCollection), controller.view.bounds.width > controller.view.bounds.height {
+            return max(16, inset)
+        }
+        return inset
+    }
+
     func testWebViewStartsBelowStatusBarAndExtendsBehindTabBars() throws {
         let holder = WebViewHolder()
         let controller = try makeHostedController(holder: holder, initialTab: "feed")
@@ -96,8 +120,8 @@ final class HomeTabControllerTests: XCTestCase {
 
         let statusBarInset = controller.view.safeAreaInsets.top
         let sideInsets = content.view.safeAreaInsets
-        XCTAssertGreaterThan(statusBarInset, 0)
-        XCTAssertEqual(holder.webView.frame.minY, statusBarInset, accuracy: 0.5)
+        XCTAssertGreaterThan(max(statusBarInset, sideInsets.left, sideInsets.right), 0)
+        XCTAssertEqual(holder.webView.frame.minY, expectedTop(in: controller), accuracy: 0.5)
         XCTAssertEqual(holder.webView.frame.maxY, content.view.bounds.maxY, accuracy: 0.5)
         XCTAssertEqual(holder.webView.frame.width, content.view.bounds.width - sideInsets.left - sideInsets.right, accuracy: 0.5)
     }
@@ -111,7 +135,7 @@ final class HomeTabControllerTests: XCTestCase {
             pumpRunLoop()
             controller.view.layoutIfNeeded()
             let frame = holder.webView.convert(holder.webView.bounds, to: controller.view)
-            XCTAssertEqual(frame.minY, controller.view.safeAreaInsets.top, accuracy: 0.5, "탭 \(tab)")
+            XCTAssertEqual(frame.minY, expectedTop(in: controller), accuracy: 0.5, "탭 \(tab)")
         }
     }
 
@@ -146,7 +170,9 @@ final class HomeTabControllerTests: XCTestCase {
         let expected = content.view.safeAreaInsets.bottom - controller.view.safeAreaInsets.bottom
 
         XCTAssertEqual(try XCTUnwrap(heights.last ?? nil), max(0, expected), accuracy: 0.5)
-        if controller.traitCollection.horizontalSizeClass == .compact {
+        if hasSideBar(controller.traitCollection) {
+            XCTAssertEqual(expected, 0, accuracy: 0.5)
+        } else if controller.traitCollection.horizontalSizeClass == .compact {
             XCTAssertGreaterThan(expected, 0)
         }
     }
@@ -184,6 +210,11 @@ final class HomeTabControllerTests: XCTestCase {
         XCTAssertNil(state.published.last ?? nil)
 
         state.isTabBarHidden = false
+        if hasSideBar(window.traitCollection) {
+            waitUntil { state.published.last == .some(0) }
+            XCTAssertEqual(state.published.last, .some(0))
+            return
+        }
         waitUntil { ((state.published.last ?? nil) ?? 0) > 0 }
 
         let visible = state.published.compactMap { $0 }

@@ -1,3 +1,4 @@
+import Shared
 import SwiftUI
 import WebKit
 
@@ -9,10 +10,15 @@ struct WebSurfaceLayoutPolicy: Equatable {
 }
 
 enum WebSurfaceViewportScript {
+    private static let productOrigin = (try? JSONEncoder().encode(KlasUrls.shared.KLAS_PLUS_BASE))
+        .map { String(decoding: $0, as: UTF8.self) } ?? "null"
     static let source = """
     (function() {
       if (window.__klasPlusViewportPolicyInstalled) { return; }
       window.__klasPlusViewportPolicyInstalled = true;
+      if (window.top === window && location.origin === \(productOrigin)) {
+        document.documentElement.style.webkitTextSizeAdjust = '100%';
+      }
       function publishViewport() {
         if (window.__klasPlusViewportPublishing) { return; }
         window.__klasPlusViewportPublishing = true;
@@ -121,7 +127,7 @@ extension View {
     }
 
     func webSurfaceTopBackground(dimmedBy holder: WebViewHolder? = nil, minimumSheetOpacity: Double = 0) -> some View {
-        self.background(KlasTheme.background.ignoresSafeArea(.container, edges: .top))
+        self.background(KlasTheme.background.ignoresSafeArea(.container))
             .overlay {
                 if let holder {
                     WebSheetTopDimming(holder: holder, minimumOpacity: minimumSheetOpacity)

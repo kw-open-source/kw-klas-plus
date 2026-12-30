@@ -14,6 +14,9 @@ import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.time.YearMonth
 
+internal fun canScheduleCalendarJob(initialized: Boolean, status: WidgetSyncStatus?): Boolean =
+    initialized && status != WidgetSyncStatus.NEEDS_LOGIN
+
 class AcademicWidgetRuntime(private val context: Context) {
     private val preferences = context.accountPreferences
     private val persistence = AcademicWidgetSnapshotPersistence(AndroidAcademicWidgetSnapshotStore(context))
@@ -55,11 +58,11 @@ class AcademicWidgetRuntime(private val context: Context) {
         immediateScope.launch {
             val loaded = persistence.read()
             snapshotCache = loaded
-            initialized.complete(Unit)
             refreshIdentity()
+            initialized.complete(Unit)
+            AcademicWidgetScheduler.schedule(context)
             render()
         }
-        AcademicWidgetScheduler.schedule(context)
     }
 
     private fun identity(): Pair<String, String> {
@@ -142,7 +145,7 @@ class AcademicWidgetRuntime(private val context: Context) {
         }
         immediateScope.launch {
             CalendarInitialRefresh().run(
-                refresh = { syncCalendar() },
+                refresh = { syncCalendar(foregroundRefresh = true) },
                 scheduleRetry = { AcademicWidgetScheduler.requestCalendar(context, replacePending = true) },
                 finish = {
                     val callbacks = synchronized(immediateRefreshLock) {
@@ -155,18 +158,25 @@ class AcademicWidgetRuntime(private val context: Context) {
         }
     }
 
+    internal fun canScheduleCalendar(): Boolean =
+        canScheduleCalendarJob(initialized.isCompleted, snapshot()?.calendarStatus)
+
     fun requestCalendar() {
         if (setupIncomplete()) return
-        AcademicWidgetScheduler.requestCalendar(context)
+        immediateScope.launch {
+            initialized.await()
+            AcademicWidgetScheduler.requestCalendar(context)
+        }
     }
 
-    suspend fun syncCalendar(force: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun syncCalendar(force: Boolean = false, foregroundRefresh: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
         if (setupIncomplete()) return@withContext false
         initialized.await()
         syncMutex.withLock {
             if (setupIncomplete()) return@withLock false
             if (!force && !AcademicWidgets.hasCalendar(context) && !DdayWidgets.hasAny(context)) return@withLock false
             refreshIdentity()
+            if (!foregroundRefresh && !canScheduleCalendar()) return@withLock false
             val key = identity
             val version = generation
             if (key.first.isBlank()) return@withLock false
@@ -190,9 +200,14 @@ class AcademicWidgetRuntime(private val context: Context) {
                         val saved = persist(old.copy(month = month.toString(), calendar = result.events,
                             calendarFetchedAt = System.currentTimeMillis(), calendarStatus = WidgetSyncStatus.READY))
                         render()
+                        AcademicWidgetScheduler.schedule(context)
                         !saved
                     }
-                    CalendarSyncResult.NeedsLogin -> { markStatus(WidgetSyncStatus.NEEDS_LOGIN); false }
+                    CalendarSyncResult.NeedsLogin -> {
+                        markStatus(WidgetSyncStatus.NEEDS_LOGIN)
+                        AcademicWidgetScheduler.cancelCalendar(context)
+                        false
+                    }
                     CalendarSyncResult.Retry -> { markStatus(WidgetSyncStatus.RETRY); true }
                 }
             } catch (cause: CancellationException) {

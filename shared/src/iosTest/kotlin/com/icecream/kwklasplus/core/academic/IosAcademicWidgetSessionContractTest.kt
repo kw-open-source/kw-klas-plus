@@ -1,7 +1,10 @@
 package com.icecream.kwklasplus.core.academic
 
 import com.icecream.kwklasplus.core.auth.AuthFailure
+import com.icecream.kwklasplus.core.auth.CredentialStore
+import com.icecream.kwklasplus.core.auth.SerializedCredentialStore
 import com.icecream.kwklasplus.core.auth.StoredCredential
+import com.icecream.kwklasplus.core.session.IosSessionMutationGuard
 import com.icecream.kwklasplus.core.auth.WebAuthDriver
 import com.icecream.kwklasplus.core.auth.WebAuthResult
 import com.icecream.kwklasplus.core.legacy.LegacyPreferenceKeys
@@ -47,6 +50,37 @@ class IosAcademicWidgetSessionContractTest {
     fun tearDown() {
         defaults.removePersistentDomainForName(suite)
         NSFileManager.defaultManager.removeItemAtPath(tmp, null)
+    }
+
+    @Test
+    fun widgetRejectionWaitsForAppCredentialWrite() = kotlinx.coroutines.runBlocking {
+        NSFileManager.defaultManager.createDirectoryAtPath(tmp, true, null, null)
+        val rejected = StoredCredential("owner", SecretValue.of("old"))
+        val replacement = rejected.copy(encryptedPassword = SecretValue.of("new"))
+        var current: StoredCredential? = rejected
+        val store = object : CredentialStore {
+            override suspend fun load() = current
+            override suspend fun loadAccountId() = current?.accountId
+            override suspend fun save(credential: StoredCredential) { current = credential }
+            override suspend fun clearPassword() { current = null }
+            override suspend fun clear() { current = null }
+        }
+        val widget = SerializedCredentialStore(store, IosSessionMutationGuard(tmp))
+        val app = IosSessionMutationGuard(tmp)
+        app.acquire()
+        val deletion = async(start = CoroutineStart.UNDISPATCHED) {
+            widget.clearPasswordIfMatches(rejected)
+        }
+        try {
+            assertFalse(deletion.isCompleted)
+            store.save(replacement)
+        } finally {
+            app.release()
+        }
+        deletion.await()
+        assertEquals(replacement, current)
+        widget.clearPasswordIfMatches(replacement)
+        assertNull(current)
     }
 
     @Test

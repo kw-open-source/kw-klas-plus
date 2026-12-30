@@ -55,6 +55,8 @@ iOS 앱과 위젯 확장은 App Group의 `academic_session.lock`을 `flock`으�
 | 서버가 세션 만료를 명시함 | 세션과 cookie를 지운 뒤 재인증 경로로 돌아갑니다. 네트워크 오류·timeout·서버 오류만으로는 비밀을 지우지 않아요. |
 | 로그아웃·계정 변경 | 세션·cookie·계정 자격증명을 정책대로 정리하되 기기 잠금 설정은 유지합니다. 로그아웃 전 시작한 위젯 재인증은 완료되어도 세션·cookie를 다시 만들지 못합니다. |
 
+캘린더와 마감 알림의 백그라운드 재인증에서 명확한 자격증명 오류가 발생하면 세션 세대가 유지되고 현재 학번과 암호화된 비밀번호가 실패한 값과 모두 일치할 때만 비밀번호를 삭제합니다. 저장과 비교·삭제를 같은 잠금으로 직렬화하며 iOS 앱과 위젯 확장 사이에서는 기존 App Group 파일 잠금도 함께 사용합니다. 네트워크 오류와 추가 인증 요구는 삭제 사유가 아닙니다.
+
 LoginCaptcha 결과가 3 이상이면 자동 입력 방지 문자 단계에서 중단한다. LoginConfirm의 2차 인증·임시 비밀번호 플래그와 fieldErrors의 자격증명 불일치를 각각 구분한다. 신규 로그인에서는 불일치만 입력 아래 표시하고 재접속 오류는 대화상자로 안내한다. 문의는 사용자가 명시적으로 동의한 뒤 메일 작성 화면을 연다. 문의 공유를 취소하면 기존 오류 안내로 돌아간다. 응답 요약은 초기 로그인 페이지 GET부터 요청별 진행 여부, 허용된 HTTP 상태, 결과 플래그와 건수로 구성하며 요청·응답 원문, 서버 오류 원문, 키, 학번, 비밀번호, 로그인 토큰과 SESSION은 포함하지 않는다.
 
 신규 수동 로그인은 학번 입력과 약관 안내 → 10자리 입력 시 자동 이동 → 비밀번호 입력과 로그인 버튼으로 동의 → 공통 HTTP KLAS 인증 → 앱 잠금·마감 알림·공지사항 알림 선택 설정 → 완료와 홈 진입 순서로 진행합니다. 인증 실패 후 비밀번호 화면에서 다시 시도할 수 있습니다. 기존 setup 상태는 선택 설정에서 재개합니다. Android 일반 설정 키 `login_funnel_status`는 `not_started`, `authenticating`, `setup`, `complete` 중 하나로 저장합니다. 앱 프로세스 시작 시 이 키가 없는 기존 설치는 `kwID` 계정 식별자가 있으면 한 번만 `complete`로, 없으면 `not_started`로 이전합니다. 이전 기록에 실패해 키가 여전히 없더라도 홈과 QR 위젯은 차단합니다. `complete`만 홈·위젯을 허용하고, `authenticating` 또는 `setup` 상태에서 앱이 재시작되면 남은 퍼널을 표시합니다. 실제 KLAS 인증·세션 관찰은 기존 `LoginUseCase`와 `SessionCoordinator`를 사용합니다. 자세한 결정과 이용약관 URL은 [ADR-009](adr/ADR-009-login-funnel.md)를 따릅니다.
@@ -98,13 +100,13 @@ Android는 기존 `kw-klas-plus-android`, iOS 앱은 `kw-klas-plus-ios` Sentry �
 
 ### iOS WebView 상단 배치
 
-iOS 빌드 9 이상은 자사 WebView의 지원 화면에서 웹 헤더 왼쪽에 네이티브 뒤로가기 버튼을 겹쳐 표시합니다. 읽기 화면의 문서 제목과 목록의 제목·필터는 웹이 소유하고, iOS는 safe area·버튼·뒤로가기 제스처를 관리합니다. 현재 문서의 레이아웃 지원을 확인할 수 없으면 기존 툴바를 사용합니다. 별도 배포, Android 호환, 로컬 테스트와 롤백은 [ADR-017](adr/ADR-017-ios-web-floating-back.md)을 따릅니다.
+iOS 빌드 9 이상은 자사 WebView의 지원 화면에서 웹 헤더 왼쪽에 네이티브 뒤로가기 버튼을 겹쳐 표시합니다. 읽기 화면의 문서 제목과 목록의 제목·필터는 웹이 소유하고, iOS는 safe area·버튼·뒤로가기 제스처를 관리합니다. 지원 경로는 로딩 시작부터 같은 플로팅 버튼을 표시합니다. 웹이 지원하지 않거나 로딩에 실패하면 기존 툴바를 사용합니다. 별도 배포, Android 호환, 로컬 테스트와 롤백은 [ADR-017](adr/ADR-017-ios-web-floating-back.md)을 따릅니다.
 
 ### Bridge v1 요청과 검증
 
 웹 요청은 `{"version":1,"id":"...","method":"openPage","arguments":["..."]}` 형태입니다. 응답은 같은 `version`·`id`와 `ok`, `result` 또는 `error.code`를 돌려줘요. `id`는 비어 있으면 안 되고 최대 128자, payload는 UTF-8 기준 최대 64 KiB입니다. 인자 목록·타입은 surface별 카탈로그와 일치해야 합니다. iOS adapter와 공통 JSON router는 파싱 전에 origin·main frame·실제 UTF-8 크기를 검사합니다. 크기 측정은 문자 수로 먼저 제한하고 제한 안의 문자열만 인코딩합니다. 파싱 전 거부 응답은 `id: null`이며 기존 오류 코드를 사용합니다. 허용된 요청의 메서드·인자·콜백 계약은 유지합니다. JSON 중첩은 트리 생성 전에 제한합니다.
 
-일반 surface는 `https://klas.kw.ac.kr` 또는 `https://klasplus.yuntae.in`의 정확한 origin과 main frame만 허용합니다. Video surface는 추가로 HTTPS `*.kw.ac.kr`을 허용하지만 루트 `kw.ac.kr`, 사용자 정보·포트가 붙은 URL은 허용하지 않아요. 알 수 없는 메서드와 잘못된 인자·origin은 거부합니다. [`BridgeValidator`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeValidator.kt)와 [`BridgeJsonCodec`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeJsonCodec.kt)이 검증 기준입니다.
+일반 surface는 `https://klas.kw.ac.kr` 또는 `https://klasplus.yuntae.in`의 정확한 origin과 main frame만 허용합니다. 다만 `evaluteKLASScript`는 학교 페이지에서의 임의 스크립트 주입 경로를 줄이기 위해 정확한 KLAS+ origin(`https://klasplus.yuntae.in`, 로컬 테스트 시 `KLAS_PLUS_BASE`)과 main frame에서만 허용합니다. Video surface는 추가로 HTTPS `*.kw.ac.kr`을 허용하지만 루트 `kw.ac.kr`, 사용자 정보·포트가 붙은 URL은 허용하지 않아요. 알 수 없는 메서드와 잘못된 인자·origin은 거부합니다. [`BridgeValidator`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeValidator.kt)와 [`BridgeJsonCodec`](../shared/src/commonMain/kotlin/com/icecream/kwklasplus/core/bridge/BridgeJsonCodec.kt)이 검증 기준입니다.
 
 로컬 테스트에서 `KlasUrls.KLAS_PLUS_BASE`를 HTTP IP 주소로 임시 지정한 경우에는 그 정확한 scheme·host·port만 홈 URL 및 Bridge v1 origin으로 추가 허용합니다. Android는 Debug·Release 모두 cleartext 트래픽을 차단합니다. iOS는 기존 Debug Info.plist에서만 웹 콘텐츠의 평문 HTTP 로드를 허용하며 Release에서는 차단합니다. 운영 도메인은 테스트 주소를 지정해도 계속 허용합니다. 테스트 설정을 배포용 URL로 사용하지 마세요.
 
@@ -157,7 +159,9 @@ Android QR 출석은 Google Code Scanner를 먼저 호출합니다. 스캐너 �
 
 DEADLINE 알림은 [ADR-011](adr/ADR-011-deadline-notifications.md)을 따릅니다. 캘린더 일정 알림은 제거하며 기존 CRUD·위젯은 유지합니다. ReminderEngine은 최신 전체 조회·60초 신선도, KST 항목별 하루 한 번 claim, 새 항목 추가 안내, 계정 generation/설정 revision/최신 request 검사를 소유합니다. 홈 피드는 새 DeadlineRepository 응답만 전달하며 같은 응답의 알림 projection으로 과목·종류·건수·남은 시간을 구성합니다. 실패 시 과거 feed로 fallback하지 않습니다.
 
-Android·iOS는 KST 00:00~08:00에 발송하지 않는다. 공통 엔진과 OS 게시 adapter에서 검사하고 제한 시간 중 미게시 claim은 소비하지 않는다. 08:00 이후 다음 OS 갱신에서 최신 데이터를 다시 조회하며 고정 시각 예약은 없다.
+재로그인이 필요한 마감 알림은 야간·포그라운드 억제와 일시적인 조회 실패에도 `NEEDS_LOGIN`을 유지하고 백그라운드 예약을 중단한다. 홈에서 정상 데이터를 수신하면 예약을 재평가한다. Android 캘린더 위젯은 저장 상태와 계정 확인 후 작업을 예약하고, 재로그인이 필요하면 날짜 표시 갱신만 유지한다.
+
+Android·iOS는 KST 00:00~08:00에 발송하지 않는다. 공통 엔진은 야간 시간대이거나 앱이 포그라운드일 때 학교 서버 조회 전에 조기 종료해 상태(`QUIET_HOURS`·`FOREGROUND_SUPPRESSED`)만 기록하고 네트워크 요청을 보내지 않는다. 조회 도중 야간·포그라운드로 전환된 경우에도 공통 엔진과 OS 게시 adapter에서 재검사해 미게시 claim을 소비하지 않는다. 08:00 이후 다음 OS 갱신에서 최신 데이터를 다시 조회하며 고정 시각 예약은 없다. 백그라운드 알림·위젯 재인증에서 확정 자격증명 불일치(`InvalidCredentials`·`CredentialMismatch`)가 발생하면 세션 checkpoint가 바뀌지 않았을 때만 저장된 암호화 비밀번호를 삭제하고, `NEEDS_LOGIN` 상태에서는 사용자가 다시 로그인해 세션을 복구할 때까지 주기 백그라운드 작업을 중단한다(일시적 네트워크·서버 오류에서는 비밀번호와 주기 작업을 유지한다).
 
 홈 조회 및 재활성화/권한 허용 완료에서는 알림을 게시하지 않으며 홈 조회는 당일 claim을 소비하지 않습니다. 백그라운드 JobService/BGAppRefreshTask가 WebView 없이 Native source를 조회하고 앱이 표시되지 않을 때만 게시합니다. 홈과 background 요청 번호를 분리하고 더 최신의 검증된 홈 성공보다 오래된 background 결과를 폐기한다. Native source는 최대 4과목 병렬 조회를 사용한다. 플랫폼 상태 port를 공통 엔진에 주입하고 권한 조회·claim 저장 뒤에도 재확인합니다. 저장 중 앱을 열면 미게시 claim을 해제합니다. OS adapter가 확정 미게시(`postDetailed=false`)를 반환하면 게시 전 claims를 먼저 저장해 복구하고 현재 foreground·권한·야간 여부에 따른 상태를 기록합니다. 권한 재조회 실패 시에도 복구된 claim을 유지하며 다음 최신 조회에서 재시도합니다. 결과 불명 예외·취소는 중복 방지를 위해 claim을 유지합니다. iOS BG 요청은 기존 pending 요청이 1시간 목표보다 늦으면 앞당기고 이미 더 이른 요청은 유지해 재진입마다 실행 가능 시점을 미루지 않습니다. Debug 진단 로그는 알림 상태/권한/등록 성공 여부만 포함하며 계정·항목·본문을 출력하지 않습니다. iOS Debug 전용 KlasDeadlineDebug는 LLDB의 Objective-C runtime 호출로 갱신 함수를 수동 실행합니다. Release/Web 브리지에는 노출하지 않으며 실제 background 상태·권한·계정·claim을 유지하고 짧은 실행 시간의 만료 시 작업을 취소합니다.
 
@@ -171,10 +175,14 @@ Android NotificationManager/1시간 JobScheduler와 iOS UNUserNotificationCenter
 
 | 기능 | 플랫폼별 구현·차이 |
 |---|---|
-| 강의 재생·PIP | Android는 Activity PIP, iOS는 WKWebView HTML5 PIP를 사용합니다. iOS PIP 창의 ±10초 조작은 Android와 같지 않아요. [ADR-001](adr/ADR-001-ios-player-pip.md) |
+| 강의 재생·PIP | Android는 Activity PIP + `MediaSession`/`MediaStyle` 미디어 컨트롤(`LecturePlaybackService`), iOS는 단일 `klasHolder` `WKWebView` 내부 `#LEARN_IFRAME`(`WKFrameInfo`) + HTML5 PIP를 사용합니다. iOS PIP 창의 ±10초 조작은 Android와 같지 않아요. [ADR-001](adr/ADR-001-ios-player-pip.md) |
 | 도서관 QR 위젯 | Android·iOS 모두 정적 아이콘에서 앱의 QR 화면을 엽니다. iOS 위젯에는 개인정보를 공유하지 않아요. [ADR-002](adr/ADR-002-ios-library-qr-widget.md) |
 | 학사 시간표·캘린더·남은 할 일·D-Day 위젯 | Android 구현은 [ADR-004](adr/ADR-004-android-academic-widgets.md), iOS WidgetKit 표시·딥링크는 [ADR-005](adr/ADR-005-ios-academic-widgets.md), iOS 17 캘린더 새로고침은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md), 공통 위젯 디자인 시스템·D-Day·남은 할 일·iOS 잠금화면 위젯은 [ADR-021](adr/ADR-021-widget-design-system-and-new-widgets.md)을 따릅니다. 위젯 표시·D-Day 설정 파일에는 인증 비밀을 저장하지 않으며 로그아웃 시 계정 연동 데이터를 정리합니다. |
 | iOS Liquid Glass | iOS 26 이상에서만 시스템 컴포넌트와 플로팅 오버레이에 glass를 적용하고, iOS 16~18과 Android 화면은 유지합니다. [ADR-010](adr/ADR-010-ios-liquid-glass.md) |
+
+Android 앱 잠금이 켜져 있으면 강의 PiP 진입 시 잠금 해제 상태를 즉시 만료한다. 이미 재생 중이던 동일한 플레이어를 확대해 시청하는 동안만 인증 요청을 생략하며 앱의 잠금을 해제하지 않는다. 보호된 화면으로 돌아가거나 위젯·강의 목록·KLAS로 이동할 때는 잠금을 확인한다. 공개 공지·도서관 QR 등 기존 예외는 유지한다. 잠금 화면은 요청한 화면과 같은 태스크에 연다. PiP 중 인증 후 다시 백그라운드로 이동하면 프로세스의 `onPause`에서도 재잠금한다.
+
+강의 재생 중 시간표·캘린더 위젯을 열면 Android는 강의 PiP 태스크를 제외하고 앱을 연다. iOS는 WebKit PiP 전환을 요청하고 성공 여부를 확인한 뒤 위젯 탭을 표시한다. 미지원 또는 전환 실패 시 재생을 일시정지한다. 기존 위젯 URI와 잠금 해제·세션 확인 절차는 유지한다.
 
 iOS 학사 위젯은 `widgetRenderingMode`의 `.accented`에서 투명 콘텐츠 배경과 일정·수업·오늘 날짜의 윤곽선을 사용한다. iOS 17 이상 배경은 시스템이 관리하는 `containerBackground`에 두며 iOS 16은 기존 배경을 유지한다. 일반 모드의 배경은 기본 표면의 `systemBackground`를 사용하고 글자·과목 팔레트와 갱신·딥링크·저장 계약은 유지한다. 강조 그룹과 검증 범위는 [ADR-005의 Clear/Tinted 항목](adr/ADR-005-ios-academic-widgets.md#cleartinted-렌더링-대응-81)을 따른다.
 
@@ -193,6 +201,7 @@ Android·iOS 홈은 전체 학기 식별자를 유지하고 선택 학기의 과
 ### 보안 위협과 회귀 검증
 
 - 위젯 인증과 로그아웃이 겹쳐도 공유 SESSION이 다시 저장되지 않아야 합니다. `IosAcademicWidgetSessionContractTest`는 별도 파일 잠금 인스턴스와 두 코디네이터로 늦은 인증 결과·계정 변경·저장 중 로그아웃을 검증합니다. iOS 학사일정 위젯은 인증 정보 조회 오류를 자격 증명 부재와 구분해 재시도합니다.
+- Android 강의 PiP가 프로세스의 `onStop`을 막아 다른 화면까지 인증 없이 노출될 수 있다. `LockRestorationTest`는 홈 이동 후 위젯 재인증, 강의 확대 후 재생 유지와 뒤로가기·KLAS 진입 시 재인증을 확인한다. PiP 예외를 제거할 때는 확대에도 일반 잠금 검사를 적용하고 PiP 진입 시 재잠금은 유지한다.
 - QR 잠금 예외는 QR만 허용합니다. iOS는 예외가 활성화되었거나 앱이 잠겨 있으면 홈을 불투명하게 가리고 접근성·터치를 차단합니다. 기존 홈 WebView 인스턴스와 QR 시트 크기는 유지합니다. `IosAppLockStoreTests`에서 보호 화면 렌더링을 검증합니다.
 - iOS가 세션 복원 중일 때 도서관 QR 위젯에서 요청한 출입증 설정은 복원 결과를 기다립니다. KLAS 인증 상태와 앱 잠금을 확인한 뒤에만 설정 시트를 열고, 보류 중 앱이 백그라운드로 이동하면 요청을 폐기합니다.
 - 외부 프레임·큰 문자열·과도한 JSON 중첩은 파서 호출 전에 거부합니다. `JsonBridgeRouterTest`, `BridgeJsonCodecTest`, `IosBridgeMessageAdapterTests`에서 거부와 정상 요청을 함께 검증합니다.
@@ -217,3 +226,4 @@ Endpoint 확장: Native와 서버 core는 요청 허용을 위한 endpoint 목�
 - iOS 홈의 `openPage`는 공지 상세와 신뢰한 앱·학교 콘텐츠를 앱 안에서 열고 그 밖의 검증된 HTTP(S) 주소를 외부로 전달합니다. 웹뷰의 자동 리디렉션은 외부 앱을 실행하지 않습니다. Android 게시판·링크·과제에서 사용자가 최상위 프레임의 문자·지도 링크를 누르면 번호 또는 좌표와 검색어를 검증합니다.
 - 알림 설정 시도 ID는 프로세스 내에서 단조 증가하며 데모 요청은 음수로 구분합니다. 이전 데모에서 늦게 도착한 결과가 다음 데모의 권한 요청을 완료할 수 없습니다.
 - Android 인증 다운로드는 최초 학교 HTTPS 주소를 검증한 뒤 시스템 DownloadManager에 맡긴다. 리디렉션 시 최초 쿠키가 다른 호스트에 전달될 수 있다. 다운로드, 세션, 브리지의 위협 및 회귀 검증과 롤백은 [ADR-020](adr/ADR-020-session-and-webview-boundaries.md)에 기록한다.
+- Android 강의 백그라운드 재생은 `mediaPlayback` 타입 `LecturePlaybackService`와 `MediaSession` 기반 미디어 컨트롤을 사용하며, 앱 잠금이 켜져 있으면 `VISIBILITY_PRIVATE`와 일반 `publicVersion`으로 잠금화면 과목·강의명을 숨긴다. iOS 단일 `klasHolder` 플레이어는 기존 Bridge v1의 최상위 프레임 제한을 유지하고, 서브프레임 제어용 내부 채널 `klasEmbeddedPlayer`는 `!isMainFrame`·`https://*.kw.ac.kr`·읽기 전용 상태 이벤트(`frameReady`, `playerStates`)와 `klas.kw.ac.kr` 최상위 프레임의 `duplicateWindow`만 수락한다. 세부 결정과 롤백은 [ADR-001](adr/ADR-001-ios-player-pip.md)을 따른다.

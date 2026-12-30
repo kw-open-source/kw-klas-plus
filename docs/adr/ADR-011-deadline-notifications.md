@@ -15,6 +15,8 @@
 
 홈 피드의 WebView 전달 데이터는 항상 해당 실행에서 새로 조회한 과목·마감 응답을 사용한다. DeadlineRepository는 동일 원본 응답에서 기존 feed DTO와 내부 알림 projection을 함께 생성한다. 실패 시 과거 feed JSON을 최신 데이터처럼 전달하지 않는다. 포그라운드 조회는 알림 게시를 유발하지 않으며 백그라운드 Native source가 API를 직접 조회한다. WebView에서 보내는 제목·건수 payload는 필요하지 않다.
 
+세션 복구에 재로그인이 필요하면 `NEEDS_LOGIN`을 유지하고 양 플랫폼의 작업 예약을 취소한다. 홈의 정상 응답으로 복구한 뒤에 예약을 재평가한다. iOS는 갱신 후 예약 또는 취소가 완료된 뒤 백그라운드 작업 완료를 알린다.
+
 백그라운드는 Android JobScheduler의 네트워크 조건·1시간 요청 간격과 iOS BGAppRefreshTask의 earliestBeginDate 1시간을 사용한다. 이는 OS 실행 요청이며 실제 주기 보장이 아니다. 장기 미실행, 강제 종료, 절전, 권한·네트워크 제한으로 갱신이 실행되지 않거나 실패하면 알림도 없다. 과거 snapshot으로 알림을 만들거나 미래 발송을 예약하지 않는다.
 
 앱 재활성화 및 권한 허용 완료는 상태 확인과 BG 작업 등록만 수행한다. 알림용 즉시 조회는 시작하지 않는다. Android JobService/iOS BGAppRefreshTask는 WebView 없이 Native source를 조회한다. iOS는 이미 pending인 같은 task 요청을 유지하여 화면 진입마다 earliestBeginDate를 뒤로 미루지 않는다. 해제/계정 변경 등으로 활성 조건이 사라지면 취소하고 다음 BG 실행에서 후속 요청을 등록한다. iOS 시뮬레이터의 자동 BG 실행을 실기기 실행 증거로 간주하지 않는다.

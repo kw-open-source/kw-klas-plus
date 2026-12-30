@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import java.util.concurrent.CountDownLatch
@@ -22,6 +24,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoPlayerTransitionTest {
+    @Test
+    fun copyrightAlertContinuesImmediatelyButCertificationStillRequiresConfirmation() {
+        assertTrue(DemoSession.begin("0000000000", "KlasplusDemo!123"))
+        try {
+            ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
+                val loaded = CountDownLatch(1)
+                val resumed = CountDownLatch(1)
+                scenario.onActivity { activity ->
+                    activity.listLayout.visibility = View.GONE
+                    activity.KLASListLayout.visibility = View.VISIBLE
+                    val web = activity.KLASWebView
+                    activity.listWebView.stopLoading()
+                    val fixture = "https://klas.kw.ac.kr/lecture-test"
+                    web.webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldInterceptRequest(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) =
+                            android.webkit.WebResourceResponse("text/html", "UTF-8", "<html><body>Lecture</body></html>".byteInputStream())
+
+                        override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                            if (url == fixture) loaded.countDown()
+                        }
+                    }
+                    web.loadUrl(fixture)
+                }
+                assertTrue("강의 안내 테스트 페이지 로딩 실패", loaded.await(10, TimeUnit.SECONDS))
+                scenario.onActivity {
+                    it.KLASWebView.evaluateJavascript("alert('강의 영상은 저작권법의 보호를 받습니다.'); true") { result ->
+                        if (result == "true") resumed.countDown()
+                    }
+                }
+                assertTrue("저작권 안내 후 실행이 중단됨", resumed.await(10, TimeUnit.SECONDS))
+                scenario.onActivity { it.KLASWebView.evaluateJavascript("alert('본인 인증이 완료되었습니다.')", null) }
+                onView(withText("본인 인증이 완료되었습니다.")).inRoot(isDialog()).check(matches(isDisplayed()))
+                onView(withText("확인")).inRoot(isDialog()).perform(click())
+            }
+        } finally {
+            DemoSession.end()
+        }
+    }
+
     @Test
     fun demoLectureAcquiresPlaybackAndAcceptsStateCallbacks() {
         assertTrue(DemoSession.begin("0000000000", "KlasplusDemo!123"))

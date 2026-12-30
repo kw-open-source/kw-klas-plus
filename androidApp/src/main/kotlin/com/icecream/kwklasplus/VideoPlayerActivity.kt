@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.os.PowerManager
 import androidx.lifecycle.Lifecycle
+import com.icecream.kwklasplus.feature.player.handleLectureCopyrightNotice
 import com.icecream.kwklasplus.feature.player.PipPlaybackLifecycle
+import com.icecream.kwklasplus.manager.AppLockManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.PictureInPictureUiState
@@ -74,6 +76,8 @@ import com.icecream.kwklasplus.platform.web.AndroidWebSurfaceClient
 import com.icecream.kwklasplus.platform.bridge.legacy.VideoLegacyBridgeCommandHandler
 import com.icecream.kwklasplus.core.platform.openValidatedExternalDestination
 import com.icecream.kwklasplus.core.platform.PlatformActionResult
+import com.icecream.kwklasplus.feature.player.LecturePlaybackMediaState
+import com.icecream.kwklasplus.feature.player.LecturePlaybackService
 import com.icecream.kwklasplus.feature.player.VideoPlayerScreen
 import com.icecream.kwklasplus.feature.player.VideoPlayerUiState
 import com.icecream.kwklasplus.feature.player.SingleLecturePlayback
@@ -103,7 +107,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             lectureNavigationRevision += 1
             when {
                 isViewer && !isInPictureInPictureMode -> startPIP()
-                isViewer -> finishActivity()
+                isViewer || isLockedPipPlayback -> finishActivity()
                 listWebView.canGoBack() -> listWebView.goBack()
                 KLASWebView.canGoBack() -> KLASWebView.goBack()
                 else -> finishActivity()
@@ -128,10 +132,30 @@ class VideoPlayerActivity : AppCompatActivity() {
     lateinit var sessionId: String
     var isViewer = false
     internal var isPlayerVisible by mutableStateOf(false)
+    private var continuingPip = false
+    internal val isContinuingPipPlayback: Boolean
+        get() = continuingPip && isPlayerVisible && ownsPlayback() && !isFinishing
+
+    private fun isAppLocked() = !AppLockManager.isUnlocked && AppLockManager.isAppLockEnabled(this)
+
+    private val isLockedPipPlayback: Boolean
+        get() = isContinuingPipPlayback && isAppLocked()
+
+    internal fun canOpenLectureContent(): Boolean {
+        if (!isLockedPipPlayback) return true
+        // 재생 화면과 목록은 같은 Activity라서 화면을 바꿔도 onResume이 호출되지 않는다.
+        if (!isInPictureInPictureMode && !isPipPresentation && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            AppLockManager.requestUnlock(this)
+        }
+        return false
+    }
+
     var originVideoURL: String = ""
     var isLoadedKLASWebView = false
     internal var playerUiState by mutableStateOf(VideoPlayerUiState())
     var duration: Float = 1f
+    internal var currentPositionSeconds: Float = 0f
+    internal var playbackSpeed: Float = 1f
     var lastPlaytime: Float = 0f
     var isFullscreen: Boolean = false
     internal var isPipPresentation by mutableStateOf(false)
@@ -169,12 +193,20 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val bridgeMessageAdapters = mutableListOf<AndroidBridgeMessageAdapter>()
     private val webSurfaces = mutableListOf<AndroidWebSurface>()
 
+    private var originalTaskId = -1
+
     companion object {
         private val playbackGate = SingleLecturePlayback<VideoPlayerActivity>()
 
         private val players = java.util.Collections.newSetFromMap(java.util.WeakHashMap<VideoPlayerActivity, Boolean>())
         private var lastPlayer = java.lang.ref.WeakReference<VideoPlayerActivity>(null)
         private var waitingForResume: DeferredNotice? = null
+
+        internal data class PipTask(val current: Int, val original: Int)
+
+        internal fun pipTask(): PipTask? = players.firstOrNull {
+            !it.isDestroyed && !it.isFinishing && (it.isInPictureInPictureMode || it.isPipPresentation)
+        }?.let { PipTask(it.taskId, it.originalTaskId) }
 
         internal fun closeForLogout() {
             cancelWaitingNotice()
@@ -208,22 +240,31 @@ class VideoPlayerActivity : AppCompatActivity() {
             return true
         }
 
+        internal fun hasActivePlayback(): Boolean {
+            val owner = playbackGate.owner ?: return false
+            return !owner.isDestroyed && !owner.isFinishing && !owner.playerWebViewsDisposed &&
+                !owner.stoppingPlayback && owner.isPlayerVisible
+        }
+
         private const val REQUEST_PLAY = 0
         private const val REQUEST_PAUSE = 1
         private const val REQUEST_FORWARD = 2
         private const val REQUEST_BACKWARD = 3
-        private const val ACTION_MEDIA_CONTROL = "media_control"
-        private const val EXTRA_CONTROL_TYPE = "control_type"
-        private const val CONTROL_TYPE_PLAY = 0
-        private const val CONTROL_TYPE_PAUSE = 1
-        private const val CONTROL_TYPE_FORWARD = 2
-        private const val CONTROL_TYPE_BACKWARD = 3
-        private const val CONTROL_TYPE_CLOSE = 4
+        internal const val ACTION_MEDIA_CONTROL = "media_control"
+        internal const val EXTRA_CONTROL_TYPE = "control_type"
+        internal const val EXTRA_SEEK_POSITION_MS = "seek_position_ms"
+        internal const val CONTROL_TYPE_PLAY = 0
+        internal const val CONTROL_TYPE_PAUSE = 1
+        internal const val CONTROL_TYPE_FORWARD = 2
+        internal const val CONTROL_TYPE_BACKWARD = 3
+        internal const val CONTROL_TYPE_CLOSE = 4
+        internal const val CONTROL_TYPE_SEEK = 5
     }
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        originalTaskId = taskId
         players.add(this)
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
         val intentFilter = IntentFilter(ACTION_MEDIA_CONTROL).apply {
@@ -263,6 +304,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         videoPlayerLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            isFocusable = true
             addView(
                 VideoWebView,
                 LinearLayout.LayoutParams(
@@ -370,6 +414,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     KLASWebView.executeWebScript(KlasWebAutomationScripts.monitorLectureProgress())
                     KLASWebView.executeWebScript(KlasWebAutomationScripts.reportViewerVideoUrl())
                 } else if (url.contains("/OnlineCntntsStdPage")) {
+                    if (isLockedPipPlayback) return
                     isViewer = false
                     isPlayerVisible = false
                     pendingLecture?.let { request ->
@@ -387,9 +432,24 @@ class VideoPlayerActivity : AppCompatActivity() {
                 if (view !== KLASWebView || url?.isTrustedKlasContentUrl() != true ||
                     Uri.parse(url).host != "klas.kw.ac.kr"
                 ) return false
+                if (handleLectureCopyrightNotice(url, message, result)) return true
                 val script = certificationContinuation.onAlert(message.orEmpty())
                 val page = KLASWebView.url
                 val revision = lectureNavigationRevision
+                if (isInPictureInPictureMode || isPipPresentation) {
+                    result?.confirm()
+                    if (!message.isNullOrBlank()) {
+                        Toast.makeText(this@VideoPlayerActivity, message, Toast.LENGTH_SHORT).show()
+                    }
+                    if (script != null) {
+                        KLASWebView.postDelayed({
+                            if (!isFinishing && !isDestroyed && lectureNavigationRevision == revision &&
+                                KLASWebView.url == page && !isPlayerVisible
+                            ) KLASWebView.executeWebScript(script)
+                        }, 250)
+                    }
+                    return true
+                }
                 klasAlertDialog?.dismiss()
                 var completed = false
                 klasAlertDialog = MaterialAlertDialogBuilder(this@VideoPlayerActivity)
@@ -429,6 +489,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 message: String?,
                 result: JsResult?
             ): Boolean {
+                if (handleLectureCopyrightNotice(url, message, result)) return true
                 runOnUiThread {
                     val builder = MaterialAlertDialogBuilder(this@VideoPlayerActivity)
                     builder.setTitle("안내")
@@ -512,6 +573,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 message: String?,
                 result: JsResult?
             ): Boolean {
+                if (handleLectureCopyrightNotice(url, message, result)) return true
                 runOnUiThread {
                     val builder = MaterialAlertDialogBuilder(this@VideoPlayerActivity)
                     builder.setTitle("안내")
@@ -534,23 +596,24 @@ class VideoPlayerActivity : AppCompatActivity() {
         ) {
             if (originVideoURL.isEmpty()) return
             isPlayerVisible = true
-            videoPlayerLayout.visibility = View.VISIBLE
-            KLASListLayout.visibility = View.GONE
-            listLayout.visibility = View.GONE
+            showPlayerSurface(keepKlasActive = true)
+            syncPlaybackService()
             return
         }
         withSinglePlayback {
+            continuingPip = false
             selectedLecture = request
             originVideoURL = ""
             hasPlaybackSession = false
             loadedViewerRevision = -1
             isPlaying = false
+            currentPositionSeconds = 0f
+            playbackSpeed = 1f
             playerUiState = VideoPlayerUiState()
             lastPlaytime = 0f
             isPlayerVisible = false
-            videoPlayerLayout.visibility = View.GONE
-            listLayout.visibility = View.GONE
-            KLASListLayout.visibility = View.VISIBLE
+            showKlasSurface()
+            syncPlaybackService()
             updatePipActions()
             if (KLASWebView.url?.contains("/OnlineCntntsStdPage") != true || isViewer) {
                 pendingLecture = request
@@ -635,6 +698,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         pendingLecture = null
         lectureNavigationRevision += 1
         isPlayerVisible = false
+        syncPlaybackService()
         updatePipActions()
         playbackStopped = onStopped
         playbackStopFailed = onFailed
@@ -648,6 +712,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (playerWebViewsDisposed) return
         playerWebViewsDisposed = true
         hasPlaybackSession = false
+        stopPlaybackServiceIfOwned()
+        (KLASWebView as? BackgroundWebView)?.keepVisibleInBackground = false
         klasAlertDialog?.dismiss()
         certificationContinuation.clear()
         pendingLecture = null
@@ -680,8 +746,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         SpeedBottomSheetDialog().apply {
             setSpeedSelectionListener(object : SpeedBottomSheetDialog.SpeedSelectionListener {
                 override fun onSpeedSelected(speed: Double) {
+                    playbackSpeed = speed.toFloat()
                     playerUiState = playerUiState.copy(speedText = "${speed}x")
                     VideoWebView.executeWebScript(PlayerWebScripts.changePlaybackRate(speed))
+                    updatePlaybackMediaControls()
                 }
             })
         }.show(supportFragmentManager, SpeedBottomSheetDialog.TAG)
@@ -885,12 +953,79 @@ class VideoPlayerActivity : AppCompatActivity() {
         ),
     )
 
+    internal fun showPlayerSurface(keepKlasActive: Boolean) {
+        (KLASWebView as? BackgroundWebView)?.keepVisibleInBackground = keepKlasActive
+        videoPlayerLayout.visibility = View.VISIBLE
+        listLayout.visibility = View.GONE
+        if (keepKlasActive) {
+            // KLAS 원본 뷰어를 GONE으로 숨기면 Chromium이 hidden 상태로 취급해 진도 타이머를 스로틀링한다.
+            KLASListLayout.visibility = View.VISIBLE
+            KLASListLayout.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        } else {
+            KLASListLayout.visibility = View.GONE
+            KLASListLayout.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
+    }
+
+    internal fun showKlasSurface() {
+        (KLASWebView as? BackgroundWebView)?.keepVisibleInBackground = false
+        videoPlayerLayout.visibility = View.GONE
+        listLayout.visibility = View.GONE
+        KLASListLayout.visibility = View.VISIBLE
+        KLASListLayout.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    internal fun syncPlaybackService() {
+        if (DemoSession.active) return
+        val shouldRun = ownsPlayback() && isPlayerVisible && !stoppingPlayback &&
+            !playerWebViewsDisposed && !isFinishing && !isDestroyed
+        if (shouldRun) {
+            val state = buildPlaybackMediaState()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                LecturePlaybackService.start(this, state)
+            } else {
+                LecturePlaybackService.update(state)
+            }
+        } else {
+            stopPlaybackServiceIfOwned()
+        }
+    }
+
+    internal fun updatePlaybackMediaControls() {
+        if (DemoSession.active || !ownsPlayback() || !isPlayerVisible || stoppingPlayback || playerWebViewsDisposed) return
+        LecturePlaybackService.update(buildPlaybackMediaState())
+    }
+
+    private fun buildPlaybackMediaState(): LecturePlaybackMediaState {
+        val durationSeconds = if (duration.isFinite() && duration > 0f) duration else 0f
+        val positionSeconds = if (currentPositionSeconds.isFinite() && currentPositionSeconds >= 0f) {
+            currentPositionSeconds
+        } else {
+            0f
+        }
+        return LecturePlaybackMediaState(
+            title = playerUiState.lectureName,
+            isPlaying = isPlaying,
+            positionMs = (positionSeconds * 1000f).toLong(),
+            durationMs = (durationSeconds * 1000f).toLong(),
+            playbackSpeed = playbackSpeed,
+            isAppLockEnabled = AppLockManager.isAppLockEnabled(this),
+        )
+    }
+
+    private fun stopPlaybackServiceIfOwned() {
+        if (playbackGate.owner == null || playbackGate.owner === this) {
+            LecturePlaybackService.stop(this)
+        }
+    }
+
     internal fun closePlaybackFromPip() {
         if (playerWebViewsDisposed) return
         stoppingPlayback = true
         isPlaying = false
         isPlayerVisible = false
         playbackGate.release(this)
+        stopPlaybackServiceIfOwned()
         disposePlayerWebViews()
         finish()
     }
@@ -907,19 +1042,49 @@ class VideoPlayerActivity : AppCompatActivity() {
             when (intent.getIntExtra(EXTRA_CONTROL_TYPE, 0)) {
                 CONTROL_TYPE_CLOSE -> closePlaybackFromPip()
                 CONTROL_TYPE_PLAY -> {
-                    pressKey(KeyEvent.KEYCODE_SPACE)
+                    if (!isPlaying) {
+                        if (!DemoSession.active && !hasWindowFocus()) {
+                            VideoWebView.executeWebScript(PlayerWebScripts.playback(PlayerPlaybackCommand.PLAY))
+                        } else {
+                            pressKey(KeyEvent.KEYCODE_SPACE)
+                        }
+                    }
                 }
 
                 CONTROL_TYPE_PAUSE -> {
-                    pressKey(KeyEvent.KEYCODE_SPACE)
+                    if (isPlaying) {
+                        if (!DemoSession.active && !hasWindowFocus()) {
+                            VideoWebView.executeWebScript(PlayerWebScripts.playback(PlayerPlaybackCommand.PAUSE))
+                        } else {
+                            pressKey(KeyEvent.KEYCODE_SPACE)
+                        }
+                    }
                 }
 
                 CONTROL_TYPE_FORWARD -> {
-                    pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    if (!DemoSession.active && !hasWindowFocus()) {
+                        VideoWebView.executeWebScript(PlayerWebScripts.move(PlayerSeekDirection.FORWARD))
+                    } else {
+                        pressKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    }
                 }
 
                 CONTROL_TYPE_BACKWARD -> {
-                    pressKey(KeyEvent.KEYCODE_DPAD_LEFT)
+                    if (!DemoSession.active && !hasWindowFocus()) {
+                        VideoWebView.executeWebScript(PlayerWebScripts.move(PlayerSeekDirection.BACKWARD))
+                    } else {
+                        pressKey(KeyEvent.KEYCODE_DPAD_LEFT)
+                    }
+                }
+
+                CONTROL_TYPE_SEEK -> {
+                    val positionMs = intent.getLongExtra(EXTRA_SEEK_POSITION_MS, -1L)
+                    if (positionMs >= 0L) {
+                        val seconds = positionMs / 1000.0
+                        if (seconds.isFinite()) {
+                            VideoWebView.executeWebScript(PlayerWebScripts.seekTo(seconds))
+                        }
+                    }
                 }
             }
         }
@@ -971,6 +1136,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        if (!isInPictureInPictureMode) continuingPip = false
         pendingNotice = null
         window.decorView.removeCallbacks(noticeFallback)
         super.onStop()
@@ -990,6 +1156,8 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (!isInPictureInPictureMode) {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) restorePlayerAfterPictureInPicture()
         } else {
+            continuingPip = isPlayerVisible && ownsPlayback() && (continuingPip || !isAppLocked())
+            AppLockManager.lockAfterBackground(this)
             isPipPresentation = true
             hideController()
             updatePipActions()
@@ -1026,6 +1194,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         replacementDialog?.dismiss()
         val completion = playbackStopped
         playbackGate.release(this)
+        stopPlaybackServiceIfOwned()
         disposePlayerWebViews()
         completion?.invoke()
         unregisterReceiver(MediaControlReceiver)
@@ -1085,16 +1254,18 @@ class VideoBridgeDelegate(
     fun openInKLAS() {
         mainHandler.post {
             if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
+            if (!videoPlayerActivity.canOpenLectureContent()) return@post
             videoPlayerActivity.isPlayerVisible = false
             videoPlayerActivity.updatePipActions()
-            videoPlayerActivity.listLayout.visibility = View.GONE
-            videoPlayerActivity.KLASListLayout.visibility = View.VISIBLE
+            videoPlayerActivity.showKlasSurface()
+            videoPlayerActivity.syncPlaybackService()
         }
     }
 
     fun requestOnlineLecture(jsonData: String) {
         mainHandler.post {
             if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
+            if (!videoPlayerActivity.canOpenLectureContent()) return@post
             if (DemoSession.active) {
                 videoPlayerActivity.withSinglePlayback {
                     videoPlayerActivity.isPlaying = false
@@ -1104,9 +1275,7 @@ class VideoBridgeDelegate(
                     loadDemoPlayer(DemoPlayer.URL + "?start=" + DemoPlaybackState.position)
                     videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(lectureName = "프로그래밍 시작하기 · 데모")
                     videoPlayerActivity.isPlayerVisible = true
-                    videoPlayerActivity.videoPlayerLayout.visibility = View.VISIBLE
-                    videoPlayerActivity.listLayout.visibility = View.GONE
-                    videoPlayerActivity.KLASListLayout.visibility = View.GONE
+                    videoPlayerActivity.showPlayerSurface(keepKlasActive = false)
                 }
                 return@post
             }
@@ -1152,15 +1321,21 @@ class VideoBridgeDelegate(
             if (DemoSession.active) DemoPlaybackState.record(state.currentSeconds.toDouble(), state.durationSeconds.toDouble())
             val playbackChanged = videoPlayerActivity.isPlaying != state.isPlaying
             videoPlayerActivity.isPlaying = state.isPlaying
+            videoPlayerActivity.currentPositionSeconds = state.currentSeconds
+            videoPlayerActivity.duration = state.durationSeconds
             videoPlayerActivity.onPlayerReady(state.durationSeconds)
-            if (playbackChanged) videoPlayerActivity.updatePipActions()
+            if (playbackChanged) {
+                videoPlayerActivity.updatePipActions()
+                videoPlayerActivity.syncPlaybackService()
+            } else {
+                videoPlayerActivity.updatePlaybackMediaControls()
+            }
             if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             videoPlayerActivity.isFullscreen = state.isFullscreen
 
             if (!state.isFullscreen) {
                 videoPlayerActivity.hideController()
             }
-            videoPlayerActivity.duration = state.durationSeconds
             videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(
                 progress = state.progressFraction,
                 currentTime = playerBridgeCodec.formatTime(state.currentSeconds),
@@ -1176,11 +1351,13 @@ class VideoBridgeDelegate(
         mainHandler.post {
             if (videoPlayerActivity.isFinishing || videoPlayerActivity.isDestroyed) return@post
             if (currSpeed.isNullOrEmpty()) {
+                videoPlayerActivity.playbackSpeed = 1f
                 videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(speedText = "1.0x")
             } else {
+                videoPlayerActivity.playbackSpeed = currSpeed.trim().toFloatOrNull()?.takeIf { it > 0f } ?: 1f
                 videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(speedText = "${currSpeed}x")
-
             }
+            videoPlayerActivity.updatePlaybackMediaControls()
         }
     }
 
@@ -1218,9 +1395,8 @@ class VideoBridgeDelegate(
                 videoPlayerActivity.VideoWebView.loadUrl(videoURL)
                 videoPlayerActivity.isPlayerVisible = true
                 videoPlayerActivity.updatePipActions()
-                videoPlayerActivity.videoPlayerLayout.visibility = View.VISIBLE
-                videoPlayerActivity.listLayout.visibility = View.GONE
-                videoPlayerActivity.KLASListLayout.visibility = View.GONE
+                videoPlayerActivity.showPlayerSurface(keepKlasActive = true)
+                videoPlayerActivity.syncPlaybackService()
 
                 videoPlayerActivity.lifecycleScope.launch {
                     when (
@@ -1232,6 +1408,7 @@ class VideoBridgeDelegate(
                                 videoPlayerActivity.playerUiState = videoPlayerActivity.playerUiState.copy(
                                     lectureName = result.title,
                                 )
+                                videoPlayerActivity.updatePlaybackMediaControls()
                             }
                         }
                         else -> Unit

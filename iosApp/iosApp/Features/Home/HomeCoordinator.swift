@@ -83,7 +83,14 @@ final class HomeCoordinator: ObservableObject {
     @Published var theme = "system"
     @Published var qrPhase: QrAttendancePhase = .idle
     @Published var isPresentingQrScanner = false
-    var isVideoScreenPresented = false
+    @Published var isVideoScreenPresented = false
+    weak var presentedVideoModel: VideoScreenModel? {
+        didSet {
+            if oldValue !== presentedVideoModel {
+                objectWillChange.send()
+            }
+        }
+    }
     var libraryQr: LibraryQrController? {
         didSet {
             libraryQr?.onWebIdCardRefreshNeeded = { [weak self] in
@@ -105,6 +112,7 @@ final class HomeCoordinator: ObservableObject {
     private var idCardRequestGeneration = 0
     @Published private(set) var currentTab = "" {
         didSet {
+            if currentTab != oldValue { resetWebSheet() }
             if currentTab == "menu" && oldValue != "menu" {
                 contextualSetup.offer(.library, configured: libraryService.hasConfiguredCredentials())
             }
@@ -261,6 +269,14 @@ final class HomeCoordinator: ObservableObject {
     private func openEntryTab(_ tab: String) {
         if tab == "calendar" || tab == "timetable" {
             switchToTab("timetable", widgetMode: tab)
+            if let player = activeVideoModel, isPresentingVideo(player) {
+                player.prepareForWidget { [weak self, weak player] in
+                    guard let self, let player, self.activeVideoModel === player else { return }
+                    self.path = NavigationPath()
+                }
+            } else {
+                path = NavigationPath()
+            }
         } else {
             switchToTab(tab)
         }
@@ -298,6 +314,7 @@ final class HomeCoordinator: ObservableObject {
 
     func reloadCurrentTab(usingOverlay: Bool = false) {
         guard let holder = homeHolder else { return }
+        resetWebSheet()
         let tab = currentTab.isEmpty ? "feed" : currentTab
         currentTab = tab
         if !hasPresentedHome { entryRenderTimedOut = false }
@@ -312,6 +329,16 @@ final class HomeCoordinator: ObservableObject {
         holder.load(ProductWebUrls.shared.homeTab(tab: tab, yearHakgi: yearHakgi))
     }
 
+    fileprivate func resetWebSheet() {
+        guard isWebBottomSheetOpen else { return }
+        isWebBottomSheetOpen = false
+        endIdCardModalIfNeeded()
+        if let holder = homeHolder, !holder.isDisposed {
+            holder.webView.allowsBackForwardNavigationGestures = !isSearchOverlayOpen
+            holder.refreshWebSheetDimming()
+        }
+    }
+
     func handleHomeNavigation(_ state: WebNavigationState) {
         switch state.loadPhase {
         case .ready(let url):
@@ -322,16 +349,18 @@ final class HomeCoordinator: ObservableObject {
                 injectHomePageLoad()
             }
         case .failed:
+            resetWebSheet()
             entryRenderTimeout?.cancel()
             entryRenderTimedOut = false
             refreshPhase = .idle
             isPageLoading = false
         case .loading:
+            resetWebSheet()
             if !hasPresentedHome, let holder = homeHolder {
                 observeEntryNavigation(holder)
             }
         case .idle, .disposed:
-            break
+            resetWebSheet()
         }
     }
 
@@ -519,12 +548,29 @@ final class HomeCoordinator: ObservableObject {
         }
     }
 
-    private(set) var activeVideoModel: VideoScreenModel?
+    @Published private(set) var activeVideoModel: VideoScreenModel?
+    private weak var browsingVideoModel: VideoScreenModel?
+
+    func isPresentingVideo(_ model: VideoScreenModel) -> Bool {
+        if let presented = presentedVideoModel {
+            return presented === model
+        }
+        return isVideoScreenPresented
+    }
+
+    var activeBackgroundVideoModel: VideoScreenModel? {
+        guard let active = activeVideoModel, active.isInPictureInPicture, !isPresentingVideo(active) else { return nil }
+        return active
+    }
 
     func videoModel(subjectId: String, yearSemester: String) -> VideoScreenModel {
         if let existing = activeVideoModel,
            existing.subjectId == subjectId && existing.yearSemester == yearSemester {
             return existing
+        }
+        if let browsing = browsingVideoModel,
+           browsing.subjectId == subjectId && browsing.yearSemester == yearSemester {
+            return browsing
         }
         let newModel = VideoScreenModel(
             subjectId: subjectId,
@@ -532,8 +578,23 @@ final class HomeCoordinator: ObservableObject {
             sessionToken: sessionToken,
             coordinator: self
         )
-        activeVideoModel = newModel
+        if activeVideoModel?.isInPictureInPicture != true {
+            activeVideoModel = newModel
+        } else {
+            browsingVideoModel = newModel
+        }
         return newModel
+    }
+
+    func activateVideoModel(_ model: VideoScreenModel) {
+        if browsingVideoModel === model {
+            browsingVideoModel = nil
+        }
+        guard activeVideoModel !== model else { return }
+        if let previous = activeVideoModel, previous.isInPictureInPicture {
+            previous.stopPictureInPictureForReplacement()
+        }
+        activeVideoModel = model
     }
 
     func clearActiveVideoModelIfIdle() {
@@ -1063,6 +1124,7 @@ final class HomeCoordinator: ObservableObject {
         entryBridgeGeneration = nil
         entryRenderGeneration = nil
         entryRenderTimedOut = false
+        resetWebSheet()
         homeHolder?.dispose()
         let adapter = HomeBridgeHostAdapter(coordinator: self)
         homeHost = adapter
@@ -1073,6 +1135,10 @@ final class HomeCoordinator: ObservableObject {
         holder.onNavigationStateChange = { [weak self, weak holder] state in
             guard let self, let holder, self.homeHolder === holder else { return }
             self.handleHomeNavigation(state)
+        }
+        holder.onWebContentProcessDidTerminate = { [weak self, weak holder] in
+            guard let self, let holder, self.homeHolder === holder else { return }
+            self.resetWebSheet()
         }
         homeHolder = holder
     }
@@ -1405,14 +1471,13 @@ final class HomeBridgeHostAdapter: HomeBridgeHost {
         Task { @MainActor in
             coordinator?.isWebBottomSheetOpen = true
             coordinator?.homeHolder?.webView.allowsBackForwardNavigationGestures = false
+            coordinator?.homeHolder?.refreshWebSheetDimming()
         }
     }
 
     func closeWebViewBottomSheet() {
         Task { @MainActor in
-            coordinator?.endIdCardModalIfNeeded()
-            coordinator?.isWebBottomSheetOpen = false
-            coordinator?.homeHolder?.webView.allowsBackForwardNavigationGestures = coordinator?.isSearchOverlayOpen != true
+            coordinator?.resetWebSheet()
         }
     }
 

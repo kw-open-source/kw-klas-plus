@@ -19,6 +19,7 @@ class CalendarSyncUseCase(
     private val auth: WebAuthDriver,
     private val repository: CalendarRepository,
     private val sessionCoordinator: SessionCoordinator,
+    private val onInvalidCredentials: suspend (StoredCredential) -> Unit = {},
 ) {
     suspend fun checkpoint(): Long = sessionCoordinator.checkpoint()
 
@@ -78,8 +79,18 @@ class CalendarSyncUseCase(
         if (credential == null) return CalendarSyncResult.NeedsLogin to null
         return when (val login = auth.authenticate(credential)) {
             is WebAuthResult.Failure -> when (login.failure) {
+                AuthFailure.InvalidCredentials, is AuthFailure.CredentialMismatch -> {
+                    if (sessionCoordinator.checkpoint() == sessionCheckpoint) {
+                        try {
+                            onInvalidCredentials(credential)
+                        } catch (cause: kotlinx.coroutines.CancellationException) {
+                            throw cause
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    CalendarSyncResult.NeedsLogin to null
+                }
                 AuthFailure.CaptchaRequired, AuthFailure.TwoFactorRequired, AuthFailure.TemporaryPasswordChangeRequired,
-                AuthFailure.InvalidCredentials, is AuthFailure.CredentialMismatch,
                 AuthFailure.UnrecognizedConfirmation, AuthFailure.UserCancelled -> CalendarSyncResult.NeedsLogin to null
                 else -> CalendarSyncResult.Retry to null
             }

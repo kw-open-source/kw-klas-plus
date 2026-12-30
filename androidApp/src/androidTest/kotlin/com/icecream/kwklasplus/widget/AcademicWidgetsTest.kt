@@ -1,29 +1,103 @@
 package com.icecream.kwklasplus.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.content.res.Configuration
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.icecream.kwklasplus.MainActivity
 import com.icecream.kwklasplus.R
+import com.icecream.kwklasplus.VideoPlayerActivity
 import com.icecream.kwklasplus.appPreferences
 import com.icecream.kwklasplus.core.academic.*
 import com.icecream.kwklasplus.feature.auth.LoginFunnelStatus
-import org.junit.Assert.*
-import org.junit.Test
-import org.junit.runner.RunWith
+import com.icecream.kwklasplus.notification.NoticeSettingsActivity
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AcademicWidgetsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    @Test fun widgetOpensOutsidePlayingPip() {
+        org.junit.Assume.assumeTrue(context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+        ActivityScenario.launch(VideoPlayerActivity::class.java).use { scenario ->
+            lateinit var player: VideoPlayerActivity
+            scenario.onActivity { player = it }
+            verifyWidgetDuringPip(player, AcademicWidgetKind.CALENDAR)
+        }
+    }
+
+    @Test fun timetableOpensOutsidePipFromExistingTask() {
+        org.junit.Assume.assumeTrue(context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
+        ActivityScenario.launch(NoticeSettingsActivity::class.java).use { scenario ->
+            val monitor = instrumentation.addMonitor(VideoPlayerActivity::class.java.name, null, false)
+            try {
+                var originalTask = -1
+                scenario.onActivity {
+                    originalTask = it.taskId
+                    it.startActivity(Intent(it, VideoPlayerActivity::class.java))
+                }
+                val player = instrumentation.waitForMonitorWithTimeout(monitor, 10000) as VideoPlayerActivity
+                try {
+                    verifyWidgetDuringPip(player, AcademicWidgetKind.TIMETABLE, originalTask)
+                } finally {
+                    instrumentation.runOnMainSync { player.finish() }
+                }
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+        }
+    }
+
+    private fun verifyWidgetDuringPip(player: VideoPlayerActivity, kind: AcademicWidgetKind, originalTask: Int? = null) {
+        instrumentation.runOnMainSync {
+            player.KLASWebView.webViewClient = android.webkit.WebViewClient()
+            player.KLASWebView.stopLoading()
+            player.listWebView.stopLoading()
+            player.videoPlayerLayout.visibility = View.VISIBLE
+            player.listLayout.visibility = View.GONE
+            player.withSinglePlayback {}
+            player.isPlayerVisible = true
+            player.isPlaying = true
+            player.updatePipActions()
+        }
+        val focusDeadline = SystemClock.uptimeMillis() + 5000
+        while (!player.hasWindowFocus() && SystemClock.uptimeMillis() < focusDeadline) SystemClock.sleep(100)
+        assertTrue("강의 화면 포커스 필요", player.hasWindowFocus())
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        val deadline = SystemClock.uptimeMillis() + 5000
+        while (!player.isInPictureInPictureMode && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100)
+        assertTrue("홈 이동 후 PiP 진입 실패", player.isInPictureInPictureMode)
+        val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+        try {
+            AcademicWidgets.openApp(context, 99123, kind).send()
+            val main = instrumentation.waitForMonitorWithTimeout(monitor, 10000) as MainActivity
+            instrumentation.runOnMainSync {
+                assertNotEquals(player.taskId, main.taskId)
+                if (originalTask != null && player.taskId != originalTask) assertEquals(originalTask, main.taskId)
+                assertFalse(main.isInPictureInPictureMode)
+                assertEquals(WidgetDestination.valueOf(kind.name).uri, main.intent.dataString)
+                assertTrue(player.isInPictureInPictureMode && player.ownsPlayback() && !player.isFinishing)
+                main.finish()
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
 
     @Test fun incompleteOnboardingKeepsAcademicWidgetsEmpty() {
         val preferences = context.appPreferences

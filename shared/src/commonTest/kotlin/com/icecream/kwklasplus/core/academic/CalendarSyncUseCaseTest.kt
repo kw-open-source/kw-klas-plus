@@ -35,13 +35,15 @@ class CalendarSyncUseCaseTest {
                         authResult: WebAuthResult = WebAuthResult.SessionObserved(SecretValue.of("new")),
                         fetch: (SecretValue) -> KlasAuthenticatedResult = { success },
                         sessionCoordinator: SessionCoordinator = coordinator(),
-                        authDriver: WebAuthDriver = WebAuthDriver { authCalls++; authResult }) = CalendarSyncUseCase(
+                        authDriver: WebAuthDriver = WebAuthDriver { authCalls++; authResult },
+                        onInvalidCredentials: suspend (StoredCredential) -> Unit = {}) = CalendarSyncUseCase(
         object : SessionLeaseGateway {
             override suspend fun fetchInfo(session: SecretValue, userAgent: KlasUserAgent) = info(session)
             override suspend fun extend(session: SecretValue, userAgent: KlasUserAgent): SessionExtensionResult = error("No foreground lease mutation")
         }, authDriver,
         CalendarRepository(KlasAuthenticatedTransport { _, token, _, _ -> fetchCalls++; fetch(token) }, KlasCalendarEventNormalizer()),
         sessionCoordinator,
+        onInvalidCredentials,
     )
 
     private suspend fun sync(case: CalendarSyncUseCase, token: SecretValue? = SecretValue.of("old")) =
@@ -188,6 +190,40 @@ class CalendarSyncUseCaseTest {
             assertEquals(CalendarSyncResult.NeedsLogin, sync(useCase(authResult = WebAuthResult.Failure(failure)), null))
         }
         assertEquals(0, fetchCalls)
+    }
+
+    @Test fun clearsPasswordOnlyOnDefinitiveCredentialErrorWithoutCheckpointChange() = runBlocking {
+        var cleared = 0
+        for (failure in listOf(AuthFailure.InvalidCredentials, AuthFailure.CredentialMismatch(1))) {
+            assertEquals(
+                CalendarSyncResult.NeedsLogin,
+                sync(useCase(authResult = WebAuthResult.Failure(failure), onInvalidCredentials = { cleared++ }), null),
+            )
+        }
+        assertEquals(2, cleared)
+        for (failure in listOf(AuthFailure.Network, AuthFailure.Timeout, AuthFailure.MalformedResponse, AuthFailure.CaptchaRequired, AuthFailure.TwoFactorRequired, AuthFailure.TemporaryPasswordChangeRequired, AuthFailure.UnrecognizedConfirmation, AuthFailure.UserCancelled)) {
+            sync(useCase(authResult = WebAuthResult.Failure(failure), onInvalidCredentials = { cleared++ }), null)
+        }
+        assertEquals(2, cleared)
+
+        val sessionCoordinator = coordinator()
+        val authStarted = CompletableDeferred<Unit>()
+        val completeAuth = CompletableDeferred<Unit>()
+        val case = useCase(
+            sessionCoordinator = sessionCoordinator,
+            authDriver = WebAuthDriver {
+                authStarted.complete(Unit)
+                completeAuth.await()
+                WebAuthResult.Failure(AuthFailure.InvalidCredentials)
+            },
+            onInvalidCredentials = { cleared++ },
+        )
+        val task = async { sync(case, null) }
+        authStarted.await()
+        sessionCoordinator.observe(SecretValue.of("fresh"))
+        completeAuth.complete(Unit)
+        assertEquals(CalendarSyncResult.NeedsLogin, task.await())
+        assertEquals(2, cleared)
     }
 
     @Test fun schedulerCancellationPropagates() = runBlocking {

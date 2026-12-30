@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import WebKit
 
 @MainActor
 final class VideoScreenModel: ObservableObject {
@@ -12,9 +13,40 @@ final class VideoScreenModel: ObservableObject {
     weak var coordinator: HomeCoordinator?
 
     @Published var uiState = VideoPlayerUiState()
-    @Published var isPlayerVisible = false
+    @Published var isPlayerVisible = false {
+        willSet {
+            if newValue != isPlayerVisible { releaseKlasFocus() }
+        }
+    }
     @Published var showingKlas = false
-    @Published var isInPictureInPicture = false
+    @Published private(set) var isUsingEmbeddedKlasPlayer = false {
+        willSet {
+            if newValue != isUsingEmbeddedKlasPlayer { releaseKlasFocus() }
+        }
+        didSet {
+            if oldValue != isUsingEmbeddedKlasPlayer {
+                coordinator?.objectWillChange.send()
+            }
+        }
+    }
+
+    var isKlasConfirmPresentationEnabled: Bool {
+        showingKlas || (isUsingEmbeddedKlasPlayer && isPlayerVisible)
+    }
+
+    // 포커스를 가진 WKWebView를 SwiftUI 갱신 중 옮기면 순환 갱신으로 앱이 멈춘다.
+    private func releaseKlasFocus() {
+        guard useEmbeddedKlasPlayer, !klasHolder.isDisposed else { return }
+        klasHolder.endEditing()
+    }
+    var useEmbeddedKlasPlayer = true
+    @Published var isInPictureInPicture = false {
+        didSet {
+            if oldValue != isInPictureInPicture {
+                coordinator?.objectWillChange.send()
+            }
+        }
+    }
     @Published var isPictureInPictureSupported = true
     @Published var showSpeedSheet = false
     @Published var showCloseConfirm = false
@@ -25,6 +57,10 @@ final class VideoScreenModel: ObservableObject {
     private(set) var lastKlasScriptSource: String?
 
     private var host: VideoHostAdapter
+    private var embeddedVideoBridge: EmbeddedVideoFrameBridge?
+    private var activeEmbeddedVideoFrame: WKFrameInfo?
+    private var activeEmbeddedControllerFrame: WKFrameInfo?
+    private var activeEmbeddedMediaFrame: WKFrameInfo?
     private let codec = PlayerBridgeCodec.companion.create()
     private let originPolicy = KlasContentOriginPolicy()
     private let haptics = IosHaptics()
@@ -41,6 +77,10 @@ final class VideoScreenModel: ObservableObject {
     private var lastOnlineContentRequest: PlayerWebScripts.OnlineContentRequest?
     private var pendingOnlineContentScript: WebScript?
     private var isKlasOnViewerPage = false
+    private var lastKlasProgressHeartbeatAt: Date?
+    private var backgroundedAt: Date?
+    private var klasProgressInterrupted = false
+    private var didWarnBackgroundProgressInterruption = false
     var onDismissRequested: (() -> Void)?
 
     static let speedOptions: [Double] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
@@ -79,7 +119,7 @@ final class VideoScreenModel: ObservableObject {
         klasHolder.autoDismissJavaScriptAlerts = true
         klasHolder.onJavaScriptAlertReceived = { [weak self] message in
             guard let self, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            self.coordinator?.showToast(message)
+            self.coordinator?.showToast(Self.normalizedKlasAlertMessage(message))
 
             // KLAS 본인인증 완료 후 자동 전환
             // Android는 알림창(AlertDialog)의 '확인'을 누르면 KLAS 웹페이지가 알아서 다음 영상 화면으로 넘어갑니다.
@@ -105,8 +145,52 @@ final class VideoScreenModel: ObservableObject {
         klasHolder.addDocumentStartScript(
             KlasWebAutomationScripts.shared.redirectWindowOpenToSameFrame()
         )
+        let embeddedBridge = EmbeddedVideoFrameBridge(
+            originPolicy: originPolicy,
+            onFrameReady: { [weak self] frameInfo, url, speed, hasController, hasVideo in
+                self?.handleEmbeddedVideoFrameReady(
+                    frameInfo,
+                    url: url,
+                    initialSpeed: speed,
+                    hasController: hasController,
+                    hasVideo: hasVideo
+                )
+            },
+            onPlayerStates: { [weak self] frameInfo, currentTime, duration, isMuted, isPlaying, isFullscreen, hasController, hasVideo in
+                self?.handleEmbeddedPlayerStates(
+                    frameInfo,
+                    currentTime: currentTime,
+                    duration: duration,
+                    isMuted: isMuted,
+                    isPlaying: isPlaying,
+                    isFullscreen: isFullscreen,
+                    hasController: hasController,
+                    hasVideo: hasVideo
+                )
+            },
+            onDuplicateWindow: { [weak self] in
+                self?.handleDuplicateLectureWindowDetected()
+            }
+        )
+        self.embeddedVideoBridge = embeddedBridge
+        klasHolder.addScriptMessageHandler(embeddedBridge, name: EmbeddedVideoFrameBridge.handlerName)
+        klasHolder.addUserScript(
+            Self.embeddedFrameBootstrapScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: false
+        )
         klasHolder.onNavigationStateChange = { [weak self] state in
             self?.handleKlasNavigation(state)
+        }
+        klasHolder.onWindowCloseRequested = { [weak self] in
+            self?.handleKlasWindowCloseRequested()
+        }
+        klasHolder.shouldReloadOnWebContentProcessDidTerminate = { [weak self] in
+            guard let self else { return true }
+            return !(self.isKlasOnViewerPage && (self.isPlayerVisible || self.isInPictureInPicture))
+        }
+        klasHolder.onWebContentProcessDidTerminate = { [weak self] in
+            self?.handleKlasWebContentProcessDidTerminate()
         }
         videoHolder.onNavigationStateChange = { [weak self] state in
             self?.handleVideoNavigation(state)
@@ -124,6 +208,9 @@ final class VideoScreenModel: ObservableObject {
 
     deinit {
         titleFetchTask?.cancel()
+        activeEmbeddedVideoFrame = nil
+        activeEmbeddedControllerFrame = nil
+        activeEmbeddedMediaFrame = nil
         listHolder.dispose()
         klasHolder.dispose()
         videoHolder.dispose()
@@ -144,10 +231,15 @@ final class VideoScreenModel: ObservableObject {
     func openInKLAS() {
         isPlayerVisible = false
         showingKlas = true
+        if isUsingEmbeddedKlasPlayer {
+            klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: false))
+        }
     }
 
     func requestOnlineLecture(json: String) {
         if DemoSession.shared.active {
+            isUsingEmbeddedKlasPlayer = false
+            clearEmbeddedVideoFrames()
             uiState.lectureName = "프로그래밍 시작하기 · 데모"
             lastPlaytime = Float(DemoPlaybackState.shared.position)
             videoHolder.load(DemoPlayer.shared.URL + "?start=\(DemoPlaybackState.shared.position)")
@@ -169,15 +261,22 @@ final class VideoScreenModel: ObservableObject {
         if isSameLecture(as: req) && (isInPictureInPicture || isPlayerVisible) {
             isPlayerVisible = true
             showingKlas = false
+            if isUsingEmbeddedKlasPlayer {
+                klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: true))
+            }
             return
         }
 
-        if isInPictureInPicture {
+        let hasOtherActivePip = coordinator?.activeVideoModel != nil
+            && coordinator?.activeVideoModel !== self
+            && coordinator?.activeVideoModel?.isInPictureInPicture == true
+        if isInPictureInPicture || hasOtherActivePip {
             pendingLectureChangeJson = json
             showLectureChangeConfirm = true
             return
         }
 
+        coordinator?.activateVideoModel(self)
         loadOnlineLecture(req: req)
     }
 
@@ -186,11 +285,20 @@ final class VideoScreenModel: ObservableObject {
         guard let json = pendingLectureChangeJson else { return }
         pendingLectureChangeJson = nil
 
-        evaluateVideo(PlayerWebScripts.shared.playback(command: .pause))
-        videoHolder.evaluateRaw("(function(){var v=document.querySelector('video');if(v&&v.webkitSetPresentationMode){try{v.webkitSetPresentationMode('inline');}catch(e){}}if(document.exitPictureInPicture){try{document.exitPictureInPicture();}catch(e){}}})();")
-        videoHolder.load("about:blank")
-        isInPictureInPicture = false
-        IosPlayerOrientation.lockPortraitOnPhone()
+        let hasOtherActivePip = coordinator?.activeVideoModel != nil
+            && coordinator?.activeVideoModel !== self
+            && coordinator?.activeVideoModel?.isInPictureInPicture == true
+        if hasOtherActivePip {
+            coordinator?.activateVideoModel(self)
+        } else {
+            evaluateVideo(PlayerWebScripts.shared.playback(command: .pause))
+            exitPictureInPictureInActivePlayer()
+            if !isUsingEmbeddedKlasPlayer {
+                videoHolder.load("about:blank")
+            }
+            isInPictureInPicture = false
+            IosPlayerOrientation.lockPortraitOnPhone()
+        }
 
         let decoded = codec.decodeOnlineContent(value: json)
         guard let success = decoded as? OnlineContentDecodeResultSuccess else { return }
@@ -202,8 +310,22 @@ final class VideoScreenModel: ObservableObject {
         pendingLectureChangeJson = nil
     }
 
+    func stopPictureInPictureForReplacement() {
+        evaluateVideo(PlayerWebScripts.shared.playback(command: .pause))
+        exitPictureInPictureInActivePlayer()
+        isInPictureInPicture = false
+        IosPlayerOrientation.lockPortraitOnPhone()
+        resetToLectureList()
+    }
+
     private func loadOnlineLecture(req: PlayerWebScripts.OnlineContentRequest) {
         self.lastOnlineContentRequest = req
+        isUsingEmbeddedKlasPlayer = false
+        clearEmbeddedVideoFrames()
+        lastKlasProgressHeartbeatAt = nil
+        backgroundedAt = nil
+        klasProgressInterrupted = false
+        didWarnBackgroundProgressInterruption = false
         let script = PlayerWebScripts.shared.openOnlineContent(request: req)
         uiState = VideoPlayerUiState()
         isPlayerVisible = false
@@ -270,6 +392,9 @@ final class VideoScreenModel: ObservableObject {
     }
 
     func receiveVideoData(progress: String, time: String) {
+        lastKlasProgressHeartbeatAt = Date()
+        klasProgressInterrupted = false
+        didWarnBackgroundProgressInterruption = false
         guard let parsed = codec.lectureProgress(progressHtml: progress, timeHtml: time) else { return }
         lastPlaytime = Float(parsed.playedSeconds)
         uiState.lectureTime = parsed.displayText
@@ -277,13 +402,133 @@ final class VideoScreenModel: ObservableObject {
 
     func receiveVideoURL(_ videoURL: String) {
         guard originPolicy.isTrustedVideoUrl(url: videoURL) else {
+            if isKlasOnViewerPage && useEmbeddedKlasPlayer {
+                // 외부 도메인 iframe 강의는 원본 KLAS 뷰어를 그대로 노출해 재생을 유지한다.
+                isUsingEmbeddedKlasPlayer = false
+                clearEmbeddedVideoFrames()
+                isPlayerVisible = false
+                showingKlas = true
+                klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: false))
+                return
+            }
             coordinator?.showToast("강의 영상 주소를 확인하지 못했습니다.")
             return
         }
+        if useEmbeddedKlasPlayer && !DemoSession.shared.active {
+            IosPlaybackAudioSession.activate()
+            isUsingEmbeddedKlasPlayer = true
+            isPlayerVisible = true
+            showingKlas = false
+            klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: true))
+            fetchTitle(videoURL)
+            return
+        }
+        isUsingEmbeddedKlasPlayer = false
         videoHolder.load(videoURL)
         isPlayerVisible = true
         showingKlas = false
         fetchTitle(videoURL)
+    }
+
+    private func recordEmbeddedFrame(_ frameInfo: WKFrameInfo, hasController: Bool, hasVideo: Bool) {
+        activeEmbeddedVideoFrame = frameInfo
+        if hasController {
+            activeEmbeddedControllerFrame = frameInfo
+        }
+        if hasVideo {
+            activeEmbeddedMediaFrame = frameInfo
+        }
+    }
+
+    private func clearEmbeddedVideoFrames() {
+        activeEmbeddedVideoFrame = nil
+        activeEmbeddedControllerFrame = nil
+        activeEmbeddedMediaFrame = nil
+    }
+
+    private func handleEmbeddedVideoFrameReady(
+        _ frameInfo: WKFrameInfo,
+        url: String,
+        initialSpeed: String,
+        hasController: Bool,
+        hasVideo: Bool
+    ) {
+        guard useEmbeddedKlasPlayer, !DemoSession.shared.active, isKlasOnViewerPage else { return }
+        recordEmbeddedFrame(frameInfo, hasController: hasController, hasVideo: hasVideo)
+        IosPlaybackAudioSession.activate()
+        if !isUsingEmbeddedKlasPlayer {
+            isUsingEmbeddedKlasPlayer = true
+        }
+        if !isInPictureInPicture && !showingKlas {
+            isPlayerVisible = true
+            klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: true))
+        }
+        receiveInitSpeed(currentSpeed: initialSpeed)
+        if uiState.lectureName.isEmpty {
+            fetchTitle(url)
+        }
+        hideController()
+        pictureInPictureSupportResolved = false
+        pictureInPictureSupportCheckInFlight = false
+        pictureInPictureSupportGeneration += 1
+        refreshPictureInPictureSupport()
+    }
+
+    private func handleEmbeddedPlayerStates(
+        _ frameInfo: WKFrameInfo,
+        currentTime: String,
+        duration: String,
+        isMuted: String,
+        isPlaying: String,
+        isFullscreen: String,
+        hasController: Bool,
+        hasVideo: Bool
+    ) {
+        guard useEmbeddedKlasPlayer, !DemoSession.shared.active, isKlasOnViewerPage else { return }
+        recordEmbeddedFrame(frameInfo, hasController: hasController, hasVideo: hasVideo)
+        if !isUsingEmbeddedKlasPlayer {
+            isUsingEmbeddedKlasPlayer = true
+        }
+        receivePlayerStates(
+            currentTime: currentTime,
+            duration: duration,
+            isMuted: isMuted,
+            isPlaying: isPlaying,
+            isFullscreen: isFullscreen
+        )
+    }
+
+    private func handleDuplicateLectureWindowDetected() {
+        guard isKlasOnViewerPage else { return }
+        exitPictureInPictureInActivePlayer()
+        isInPictureInPicture = false
+        isUsingEmbeddedKlasPlayer = false
+        clearEmbeddedVideoFrames()
+        isPlayerVisible = false
+        showingKlas = true
+        klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: false))
+        coordinator?.showToast("중복된 강의창이 열려 학습을 종료했어요.")
+        coordinator?.clearActiveVideoModelIfIdle()
+    }
+
+    private func handleKlasWindowCloseRequested() {
+        guard isKlasOnViewerPage else { return }
+        exitPictureInPictureInActivePlayer()
+        isInPictureInPicture = false
+        resetToLectureList()
+        coordinator?.clearActiveVideoModelIfIdle()
+    }
+
+    private func handleKlasWebContentProcessDidTerminate() {
+        guard isKlasOnViewerPage, isPlayerVisible || isInPictureInPicture else { return }
+        if backgroundedAt == nil && UIApplication.shared.applicationState == .active {
+            coordinator?.showToast("강의 화면이 예기치 않게 종료되었어요. 강의를 다시 열어주세요.")
+            isInPictureInPicture = false
+            resetToLectureList()
+            coordinator?.clearActiveVideoModelIfIdle()
+        } else {
+            klasProgressInterrupted = true
+        }
     }
 
     func openExternalLink(url: String) {
@@ -295,6 +540,10 @@ final class VideoScreenModel: ObservableObject {
     }
 
     func handleKlasNavigation(_ state: WebNavigationState) {
+        if case .loading = state.loadPhase {
+            clearEmbeddedVideoFrames()
+            return
+        }
         guard case let .ready(url) = state.loadPhase else { return }
         evaluateKlas(KlasWebAutomationScripts.shared.styleOnlineContentsPage())
         if !didInjectKlasLocalStorage {
@@ -308,6 +557,8 @@ final class VideoScreenModel: ObservableObject {
 
         if url.contains("OnlineCntntsStdPage") {
             isKlasOnViewerPage = false
+            isUsingEmbeddedKlasPlayer = false
+            clearEmbeddedVideoFrames()
             if let pending = pendingOnlineContentScript {
                 pendingOnlineContentScript = nil
                 evaluateKlas(pending)
@@ -318,6 +569,10 @@ final class VideoScreenModel: ObservableObject {
         if !url.contains("OnlineCntntsStdPage") && !url.contains("Certi") {
             isKlasOnViewerPage = true
             evaluateKlas(KlasWebAutomationScripts.shared.styleViewerPage())
+            if useEmbeddedKlasPlayer && !DemoSession.shared.active {
+                klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: true))
+                klasHolder.evaluateRaw(Self.monitorDuplicateLectureWindowScript)
+            }
             evaluateKlas(KlasWebAutomationScripts.shared.monitorLectureProgress())
             evaluateKlas(KlasWebAutomationScripts.shared.reportViewerVideoUrl())
         } else {
@@ -327,6 +582,39 @@ final class VideoScreenModel: ObservableObject {
         }
     }
 
+    // 웹 컨트롤을 숨긴 동안만 강의 페이지의 고정 크기와 여백을 해제한다.
+    private static let inlineVideoLayout = """
+    (() => {
+        const id = 'klas-plus-inline-video';
+        if (document.getElementById(id)) return;
+        const style = document.createElement('style');
+        style.id = id;
+        style.textContent = `
+            html:has(#klas-plus-hide-player-controller) body,
+            html:has(#klas-plus-hide-player-controller) body :has(video) {
+                transform: none !important;
+                overflow: visible !important;
+            }
+            html:has(#klas-plus-hide-player-controller) video {
+                position: fixed !important;
+                inset: 0 !important;
+                width: 100vw !important;
+                height: 100vh !important;
+                min-width: 0 !important;
+                min-height: 0 !important;
+                max-width: none !important;
+                max-height: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                transform: none !important;
+                object-fit: contain !important;
+                object-position: center !important;
+            }
+        `;
+        document.head.appendChild(style);
+    })();
+    """
+
     func handleVideoNavigation(_ state: WebNavigationState) {
         guard case let .ready(url) = state.loadPhase else { return }
         guard originPolicy.isTrustedVideoUrl(url: url) || (DemoSession.shared.active && DemoPlayer.shared.isPlayerUrl(url: url)) else { return }
@@ -334,6 +622,7 @@ final class VideoScreenModel: ObservableObject {
         if DemoSession.shared.active {
             evaluateVideo(DemoPlayer.shared.installController())
         }
+        videoHolder.evaluateRaw(Self.inlineVideoLayout)
         evaluateVideo(PlayerWebScripts.shared.monitorIosPlayerState())
         evaluateVideo(PlayerWebScripts.shared.restorePlaybackAfterWebkitFullscreen())
         hideController()
@@ -383,8 +672,7 @@ final class VideoScreenModel: ObservableObject {
     func toggleFullscreen() {
         if UIDevice.current.userInterfaceIdiom == .pad {
             let script = PlayerWebScripts.shared.enterWebkitVideoFullscreen()
-            lastVideoScriptSource = script.reveal()
-            videoHolder.evaluate(script) { [weak self] result in
+            evaluateVideo(script, preferMediaFrame: true) { [weak self] result in
                 guard result as? String == "unavailable" else { return }
                 Task { @MainActor in self?.coordinator?.showToast("전체화면을 열 수 없어요. 잠시 후 다시 시도해주세요.") }
             }
@@ -417,14 +705,53 @@ final class VideoScreenModel: ObservableObject {
         hideController()
         isInPictureInPicture = true
         isPlayerVisible = false
-        evaluateVideo(PlayerWebScripts.shared.enterPictureInPicture())
+        evaluateVideo(PlayerWebScripts.shared.enterPictureInPicture(), preferMediaFrame: true)
         dismiss?()
     }
 
-    func prepareForPublicNotice() {
-        guard isPlayerVisible, uiState.isPlaying, !isInPictureInPicture, isPictureInPictureSupported else { return }
+    private var widgetTransition: (() -> Void)?
+    private var widgetTimeout: Task<Void, Never>?
+
+    private var canRequestAutomaticPictureInPicture: Bool {
+        isPlayerVisible && uiState.isPlaying && !isInPictureInPicture && isPictureInPictureSupported
+    }
+
+    func prepareForWidget(open: @escaping () -> Void) {
+        widgetTransition = open
+        guard canRequestAutomaticPictureInPicture else {
+            return finishWidgetTransition()
+        }
+        guard widgetTimeout == nil else { return }
+        requestAutomaticPictureInPicture()
+        widgetTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            self?.refreshPictureInPictureMode()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.finishWidgetTransition()
+        }
+    }
+
+    func cancelWidgetTransition() {
+        widgetTimeout?.cancel()
+        widgetTimeout = nil
+        widgetTransition = nil
+    }
+
+    private func finishWidgetTransition() {
+        guard let open = widgetTransition else { return }
+        cancelWidgetTransition()
+        if !isInPictureInPicture && isPlayerVisible && uiState.isPlaying {
+            evaluateVideo(PlayerWebScripts.shared.playback(command: .pause))
+        }
+        open()
+    }
+
+    func requestAutomaticPictureInPicture() {
+        guard canRequestAutomaticPictureInPicture else { return }
         // 실제 전환을 확인한 뒤에만 기존 플레이어를 닫는다.
-        evaluateVideo(PlayerWebScripts.shared.enterPictureInPicture())
+        evaluateVideo(PlayerWebScripts.shared.enterPictureInPicture(), preferMediaFrame: true)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
             self?.refreshPictureInPictureMode()
@@ -432,8 +759,35 @@ final class VideoScreenModel: ObservableObject {
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
-        if phase == .active {
+        switch phase {
+        case .background:
+            if isKlasOnViewerPage && (isPlayerVisible || isInPictureInPicture) && !DemoSession.shared.active {
+                if backgroundedAt == nil {
+                    backgroundedAt = Date()
+                }
+            }
+        case .active:
             refreshPictureInPictureMode()
+            checkBackgroundProgressInterruption()
+            backgroundedAt = nil
+        case .inactive:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    private func checkBackgroundProgressInterruption() {
+        guard isKlasOnViewerPage,
+              isPlayerVisible || isInPictureInPicture,
+              !DemoSession.shared.active,
+              !didWarnBackgroundProgressInterruption else { return }
+        let now = Date()
+        let elapsedBackground = backgroundedAt.map { now.timeIntervalSince($0) } ?? 0
+        let elapsedSinceHeartbeat = lastKlasProgressHeartbeatAt.map { now.timeIntervalSince($0) } ?? elapsedBackground
+        if klasProgressInterrupted || (elapsedBackground >= 45 && elapsedSinceHeartbeat >= 35) {
+            didWarnBackgroundProgressInterruption = true
+            coordinator?.showToast("백그라운드에서 진도율 기록이 잠시 멈췄어요. 강의를 다시 열어 확인해 주세요.")
         }
     }
 
@@ -472,11 +826,19 @@ final class VideoScreenModel: ObservableObject {
         guard isInPictureInPicture else { return }
         isPlayerVisible = true
         showingKlas = false
+        if isUsingEmbeddedKlasPlayer {
+            klasHolder.evaluateRaw(Self.embeddedViewerLayoutScript(fullscreenIframe: true))
+        }
     }
 
     private func resetToLectureList() {
         evaluateVideo(PlayerWebScripts.shared.playback(command: .pause))
-        videoHolder.load("about:blank")
+        exitPictureInPictureInActivePlayer()
+        if !isUsingEmbeddedKlasPlayer {
+            videoHolder.load("about:blank")
+        }
+        isUsingEmbeddedKlasPlayer = false
+        clearEmbeddedVideoFrames()
         isPlayerVisible = false
         showingKlas = false
         uiState = VideoPlayerUiState()
@@ -485,6 +847,11 @@ final class VideoScreenModel: ObservableObject {
         lastOnlineContentRequest = nil
         pendingOnlineContentScript = nil
         isKlasLoaded = false
+        isKlasOnViewerPage = false
+        lastKlasProgressHeartbeatAt = nil
+        backgroundedAt = nil
+        klasProgressInterrupted = false
+        didWarnBackgroundProgressInterruption = false
         if !DemoSession.shared.active { klasHolder.load(KlasUrls.shared.KLAS_ONLINE_CONTENTS) }
     }
 
@@ -495,7 +862,7 @@ final class VideoScreenModel: ObservableObject {
         hideController()
         IosPlayerOrientation.lockPortraitOnPhone()
         Task { @MainActor in
-            if self.coordinator?.isVideoScreenPresented == false {
+            if self.coordinator?.isPresentingVideo(self) != true {
                 self.coordinator?.openVideo(subjectId: self.subjectId, yearSemester: self.yearSemester)
             }
         }
@@ -512,7 +879,7 @@ final class VideoScreenModel: ObservableObject {
     }
 
     func refreshPictureInPictureMode() {
-        videoHolder.evaluate(PlayerWebScripts.shared.pictureInPicturePresentationMode()) { [weak self] result in
+        evaluateVideoQuery(PlayerWebScripts.shared.pictureInPicturePresentationMode(), preferMediaFrame: true) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
                 let raw = (result as? String) ?? "inline:playing"
@@ -526,7 +893,9 @@ final class VideoScreenModel: ObservableObject {
                     self.isInPictureInPicture = true
                     if !wasInPip {
                         self.isPlayerVisible = false
-                        if wasPlayerVisible && self.coordinator?.isVideoScreenPresented == true {
+                        if self.widgetTransition != nil {
+                            self.finishWidgetTransition()
+                        } else if wasPlayerVisible && self.coordinator?.isPresentingVideo(self) == true {
                             self.onDismissRequested?()
                         }
                     }
@@ -550,7 +919,7 @@ final class VideoScreenModel: ObservableObject {
         guard !pictureInPictureSupportCheckInFlight else { return }
         pictureInPictureSupportCheckInFlight = true
         let generation = pictureInPictureSupportGeneration
-        videoHolder.evaluate(PlayerWebScripts.shared.isPictureInPictureSupported()) { [weak self] result in
+        evaluateVideoQuery(PlayerWebScripts.shared.isPictureInPictureSupported(), preferMediaFrame: true) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
                 guard self.pictureInPictureSupportGeneration == generation else { return }
@@ -587,14 +956,264 @@ final class VideoScreenModel: ObservableObject {
         }
     }
 
-    private func evaluateVideo(_ script: WebScript) {
+    private func evaluateVideo(
+        _ script: WebScript,
+        preferMediaFrame: Bool = false,
+        completion: ((Any?) -> Void)? = nil
+    ) {
         lastVideoScriptSource = script.reveal()
-        videoHolder.evaluate(script)
+        evaluateVideoQuery(script, preferMediaFrame: preferMediaFrame, completion: completion)
+    }
+
+    private func evaluateVideoQuery(
+        _ script: WebScript,
+        preferMediaFrame: Bool = false,
+        completion: ((Any?) -> Void)? = nil
+    ) {
+        if isUsingEmbeddedKlasPlayer {
+            let targetFrame = preferMediaFrame
+                ? (activeEmbeddedMediaFrame ?? activeEmbeddedVideoFrame ?? activeEmbeddedControllerFrame)
+                : (activeEmbeddedControllerFrame ?? activeEmbeddedVideoFrame ?? activeEmbeddedMediaFrame)
+            guard let frame = targetFrame else {
+                completion?(nil)
+                return
+            }
+            klasHolder.evaluate(script, in: frame, completion: completion)
+        } else {
+            videoHolder.evaluate(script, completion: completion)
+        }
+    }
+
+    private func exitPictureInPictureInActivePlayer() {
+        let script = "(function(){var v=document.querySelector('video');if(v&&v.webkitSetPresentationMode){try{v.webkitSetPresentationMode('inline');}catch(e){}}if(document.exitPictureInPicture){try{document.exitPictureInPicture();}catch(e){}}})();"
+        if isUsingEmbeddedKlasPlayer {
+            guard let frame = activeEmbeddedMediaFrame ?? activeEmbeddedVideoFrame ?? activeEmbeddedControllerFrame else { return }
+            klasHolder.evaluateRaw(script, in: frame)
+        } else {
+            videoHolder.evaluateRaw(script)
+        }
     }
 
     private func evaluateKlas(_ script: WebScript) {
         lastKlasScriptSource = script.reveal()
         klasHolder.evaluate(script)
+    }
+
+    private static func normalizedKlasAlertMessage(_ message: String) -> String {
+        if message.contains("무단복제") && message.contains("무단배포") && message.contains("저작권법") {
+            return "강의 영상은 저작권 보호 대상이에요. 무단 복제·배포할 수 없어요."
+        }
+        return message
+    }
+
+    private static func embeddedViewerLayoutScript(fullscreenIframe: Bool) -> String {
+        if fullscreenIframe {
+            return """
+            (() => {
+                const id = 'klas-plus-embedded-viewer-layout';
+                let style = document.getElementById(id);
+                if (!style) {
+                    style = document.createElement('style');
+                    style.id = id;
+                    document.head.appendChild(style);
+                }
+                style.textContent = `
+                    html, body {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        width: 100% !important;
+                        height: 100% !important;
+                        overflow: hidden !important;
+                        background: #000 !important;
+                    }
+                    .antopbak, #appHeaderSubj {
+                        display: none !important;
+                    }
+                    #LEARN_IFRAME, iframe[name="LEARN_IFRAME"], #learnEmbed, #learnEmbed embed {
+                        position: fixed !important;
+                        inset: 0 !important;
+                        width: 100% !important;
+                        height: 100% !important;
+                        border: none !important;
+                    }
+                `;
+            })();
+            """
+        }
+        return """
+        (() => {
+            const style = document.getElementById('klas-plus-embedded-viewer-layout');
+            if (style) style.remove();
+        })();
+        """
+    }
+
+    private static let monitorDuplicateLectureWindowScript = """
+    (() => {
+        if (window.__klasPlusDuplicateWindowWatch) return;
+        window.__klasPlusDuplicateWindowWatch = true;
+        function check() {
+            const hasEmbed = !!document.querySelector('#LEARN_IFRAME, iframe[name="LEARN_IFRAME"], #learnEmbed embed');
+            const text = (document.body && document.body.innerText) ? document.body.innerText : '';
+            if (!hasEmbed && text.indexOf('중복된 강의창') >= 0) {
+                const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(EmbeddedVideoFrameBridge.handlerName);
+                if (handler && typeof handler.postMessage === 'function') {
+                    handler.postMessage({ type: 'duplicateWindow' });
+                }
+                clearInterval(window.__klasPlusDuplicateWindowTimer);
+            }
+        }
+        window.__klasPlusDuplicateWindowTimer = setInterval(check, 3000);
+    })();
+    """
+
+    private static let embeddedFrameBootstrapScript = """
+    (() => {
+        if (window === window.top) return;
+        if (window.__klasPlusEmbeddedFrameBootstrap) return;
+        window.__klasPlusEmbeddedFrameBootstrap = true;
+
+        function post(payload) {
+            const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(EmbeddedVideoFrameBridge.handlerName);
+            if (handler && typeof handler.postMessage === 'function') {
+                try { handler.postMessage(payload); } catch (e) {}
+            }
+        }
+
+        function installLayoutAndHooks() {
+            try { \(inlineVideoLayout) } catch (e) {}
+            try { \(PlayerWebScripts.shared.setControllerVisible(visible: false).reveal()) } catch (e) {}
+            try { \(PlayerWebScripts.shared.restorePlaybackAfterWebkitFullscreen().reveal()) } catch (e) {}
+        }
+
+        function startReporting() {
+            if (window.__klasPlusEmbeddedFrameReporting) return;
+            window.__klasPlusEmbeddedFrameReporting = true;
+            const speedEl = document.querySelector('.vc-pctrl-playback-rate-toggle-btn');
+            const initialSpeed = speedEl ? (speedEl.textContent || '').replace('x ', '').trim() : '';
+            installLayoutAndHooks();
+            const initController = !!(window.bcPlayController && typeof window.bcPlayController.getPlayController === 'function' && window.bcPlayController.getPlayController());
+            const initVideo = !!document.querySelector('video');
+            post({
+                type: 'frameReady',
+                url: String(window.location.href || ''),
+                speed: initialSpeed,
+                hasController: initController,
+                hasVideo: initVideo
+            });
+            clearInterval(window.__klasPlusEmbeddedStateInterval);
+            window.__klasPlusEmbeddedStateInterval = setInterval(() => {
+                const meta = document.getElementById('content-metadata');
+                if (meta) meta.remove();
+                const player = (window.bcPlayController && typeof window.bcPlayController.getPlayController === 'function')
+                    ? window.bcPlayController.getPlayController()
+                    : null;
+                const v = document.querySelector('video');
+                if (!player && !v) return;
+                const isMuted = player && typeof player._isMuted === 'boolean' ? player._isMuted : (v ? v.muted : false);
+                const isPlaying = v ? (!v.paused && !v.ended) : (player && player._isPlaying !== undefined ? player._isPlaying : false);
+                const currTime = player && player._currTime !== undefined ? player._currTime : (v ? v.currentTime : 0);
+                const duration = player && player._duration !== undefined ? player._duration : (v ? v.duration : 0);
+                const isFullscreen = player && player._isFullScreen !== undefined ? player._isFullScreen : false;
+                post({
+                    type: 'playerStates',
+                    currentTime: String(currTime),
+                    duration: String(duration),
+                    isMuted: String(isMuted),
+                    isPlaying: String(isPlaying),
+                    isFullscreen: String(isFullscreen),
+                    hasController: !!player,
+                    hasVideo: !!v
+                });
+            }, 200);
+        }
+
+        function probe(remaining) {
+            const hasController = typeof window.bcPlayController !== 'undefined'
+                && typeof window.bcPlayController.getPlayController === 'function'
+                && !!window.bcPlayController.getPlayController();
+            const hasVideo = !!document.querySelector('video');
+            if (hasController || hasVideo) {
+                startReporting();
+                return;
+            }
+            if (remaining > 0) {
+                setTimeout(() => probe(remaining - 1), 250);
+            }
+        }
+        probe(60);
+    })();
+    """
+}
+
+private final class EmbeddedVideoFrameBridge: NSObject, WKScriptMessageHandler {
+    static let handlerName = "klasEmbeddedPlayer"
+
+    private let originPolicy: KlasContentOriginPolicy
+    private let onFrameReady: @MainActor (WKFrameInfo, String, String, Bool, Bool) -> Void
+    private let onPlayerStates: @MainActor (WKFrameInfo, String, String, String, String, String, Bool, Bool) -> Void
+    private let onDuplicateWindow: @MainActor () -> Void
+
+    init(
+        originPolicy: KlasContentOriginPolicy,
+        onFrameReady: @escaping @MainActor (WKFrameInfo, String, String, Bool, Bool) -> Void,
+        onPlayerStates: @escaping @MainActor (WKFrameInfo, String, String, String, String, String, Bool, Bool) -> Void,
+        onDuplicateWindow: @escaping @MainActor () -> Void
+    ) {
+        self.originPolicy = originPolicy
+        self.onFrameReady = onFrameReady
+        self.onPlayerStates = onPlayerStates
+        self.onDuplicateWindow = onDuplicateWindow
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.handlerName,
+              let body = message.body as? [String: Any],
+              let type = body["type"] as? String else { return }
+
+        let frameInfo = message.frameInfo
+        let frameUrl = frameInfo.request.url?.absoluteString ?? ""
+
+        if type == "duplicateWindow" {
+            guard frameInfo.isMainFrame,
+                  URL(string: frameUrl)?.host?.lowercased() == "klas.kw.ac.kr" else { return }
+            Task { @MainActor in
+                self.onDuplicateWindow()
+            }
+            return
+        }
+
+        guard !frameInfo.isMainFrame,
+              originPolicy.isTrustedVideoUrl(url: frameUrl) else { return }
+
+        let hasController = (body["hasController"] as? Bool) ?? false
+        let hasVideo = (body["hasVideo"] as? Bool) ?? false
+
+        switch type {
+        case "frameReady":
+            let reportedUrl = Self.bounded(body["url"] as? String, maxLength: 2048)
+            let targetUrl = originPolicy.isTrustedVideoUrl(url: reportedUrl) ? reportedUrl : frameUrl
+            let speed = Self.bounded(body["speed"] as? String, maxLength: 32)
+            Task { @MainActor in
+                self.onFrameReady(frameInfo, targetUrl, speed, hasController, hasVideo)
+            }
+        case "playerStates":
+            let currentTime = Self.bounded(body["currentTime"] as? String, maxLength: 64)
+            let duration = Self.bounded(body["duration"] as? String, maxLength: 64)
+            let isMuted = Self.bounded(body["isMuted"] as? String, maxLength: 16)
+            let isPlaying = Self.bounded(body["isPlaying"] as? String, maxLength: 16)
+            let isFullscreen = Self.bounded(body["isFullscreen"] as? String, maxLength: 16)
+            Task { @MainActor in
+                self.onPlayerStates(frameInfo, currentTime, duration, isMuted, isPlaying, isFullscreen, hasController, hasVideo)
+            }
+        default:
+            break
+        }
+    }
+
+    private static func bounded(_ value: String?, maxLength: Int) -> String {
+        guard let value, value.count <= maxLength else { return "" }
+        return value
     }
 }
 
@@ -672,11 +1291,14 @@ struct VideoView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            WebViewContainer(webView: model.klasHolder.webView)
-                .webSurfaceLayout()
-                .opacity(model.isPlayerVisible ? 0 : 1)
-                .allowsHitTesting(showsKlas)
-                .accessibilityHidden(!showsKlas)
+            if !(model.isUsingEmbeddedKlasPlayer && model.isPlayerVisible) {
+                WebViewContainer(webView: model.klasHolder.webView)
+                    .id(model.klasHolder.creationID)
+                    .webSurfaceLayout()
+                    .opacity(model.isPlayerVisible ? 0.01 : 1)
+                    .allowsHitTesting(showsKlas)
+                    .accessibilityHidden(!showsKlas)
+            }
             WebViewContainer(webView: model.listHolder.webView)
                 .webSurfaceLayout()
                 .webSurfaceTopBackground()
@@ -699,8 +1321,13 @@ struct VideoView: View {
                     onCloseClick: { model.showCloseConfirm = true },
                     onLectureTimeClick: { model.seekToLastPlaytime() }
                 ) {
-                    WebViewContainer(webView: model.videoHolder.webView)
-                        .id(model.videoHolder.creationID)
+                    if model.isUsingEmbeddedKlasPlayer {
+                        WebViewContainer(webView: model.klasHolder.webView)
+                            .id(model.klasHolder.creationID)
+                    } else {
+                        WebViewContainer(webView: model.videoHolder.webView)
+                            .id(model.videoHolder.creationID)
+                    }
                 }
             } else {
                 WebViewContainer(webView: model.videoHolder.webView)
@@ -710,7 +1337,6 @@ struct VideoView: View {
                     .accessibilityHidden(true)
             }
         }
-        .webSurfaceTopBackground(dimmedBy: showsList ? model.listHolder : nil)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -720,17 +1346,24 @@ struct VideoView: View {
                 Button {
                     model.handleBack(dismiss: { dismiss() })
                 } label: {
-                    Image(systemName: "chevron.left")
+                    Label("뒤로", systemImage: "chevron.left")
                 }
+                .accessibilityIdentifier("toolbar_web_back")
             }
         }
         .floatingWebBack(
             holder: model.listHolder,
             enabled: showsList,
+            initialURL: URL(string: KlasUrls.shared.ONLINE_LECTURE),
             onBack: { model.handleBack(dismiss: { dismiss() }) }
         )
-        .webJavaScriptAlert(model.listHolder, model.klasHolder, secondaryEnabled: model.showingKlas)
+        .webJavaScriptAlert(
+            model.listHolder,
+            model.klasHolder,
+            secondaryEnabled: model.isKlasConfirmPresentationEnabled
+        )
         .webJavaScriptAlert(model.videoHolder, enabled: model.isPlayerVisible)
+        .webSurfaceTopBackground(dimmedBy: showsList ? model.listHolder : nil)
         .webDownloadOverlay(model.listHolder)
         .webDownloadOverlay(model.klasHolder)
         .interactivePopGesture(
@@ -739,8 +1372,10 @@ struct VideoView: View {
         )
         .onAppear {
             model.videoHolder.webView.alpha = 1
+            model.klasHolder.webView.alpha = 1
             model.start()
             NoticePresentation.shared.player = model
+            model.coordinator?.presentedVideoModel = model
             model.coordinator?.isVideoScreenPresented = true
             model.onDismissRequested = {
                 dismiss()
@@ -748,8 +1383,14 @@ struct VideoView: View {
         }
         .onDisappear {
             if NoticePresentation.shared.player === model { NoticePresentation.shared.player = nil }
-            model.videoHolder.webView.alpha = 0
-            model.coordinator?.isVideoScreenPresented = false
+            if !model.isInPictureInPicture && !model.videoHolder.isDisposed {
+                model.videoHolder.webView.alpha = 0
+            }
+            if model.coordinator?.presentedVideoModel === model {
+                model.coordinator?.presentedVideoModel = nil
+                model.coordinator?.isVideoScreenPresented = false
+            }
+            model.cancelWidgetTransition()
             model.onDismissRequested = nil
         }
         .onChange(of: scenePhase) { phase in

@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -33,10 +35,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -115,7 +117,7 @@ private val onboardingSlides = listOf(
         description = "내 시간표에 맞춰 필요한 정보를 띄워주고, 남은 할 일까지 한 눈에 확인해보세요.",
         glowX = 0.50f,
         glowY = 0.24f,
-        lightGlow = Color(0xFFE66A86),
+        lightGlow = Color(0xFFFF9FB3),
         darkGlow = Color(0xFFC43B5E),
     ),
     OnboardingSlide(
@@ -145,7 +147,7 @@ private val onboardingSlides = listOf(
         description = "새롭게 디자인된 성적 조회, 강의계획서 등 모든 KLAS 메뉴를 쉽게 찾아보세요.",
         glowX = 0.74f,
         glowY = 0.30f,
-        lightGlow = Color(0xFFD96B8C),
+        lightGlow = Color(0xFFFFA8AF),
         darkGlow = Color(0xFF99284E),
     ),
     OnboardingSlide(
@@ -209,18 +211,17 @@ internal fun OnboardingContent(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    if (isDark) {
-                        listOf(Color(0xFF070406), Color(0xFF200A11), Color(0xFF521728))
-                    } else {
-                        listOf(Color(0xFFFFF8F9), Color(0xFFF7DCE2), Color(0xFFE2A9B8))
-                    },
-                ),
-            )
+            .background(MaterialTheme.colorScheme.background)
             .drawBehind {
-                val center = Offset(size.width * animatedGlowX, size.height * animatedGlowY)
-                val radius = maxOf(size.width, size.height) * 0.45f
+                val fadeHeight = minOf(size.height * 0.45f, 360.dp.toPx())
+                val background = if (isDark) {
+                    Brush.verticalGradient(listOf(Color(0xFF521728), Color(0x00521728)), endY = fadeHeight)
+                } else {
+                    Brush.verticalGradient(listOf(Color(0xFFFFF8F9), Color(0xFFF7DCE2), Color(0xFFE2A9B8)))
+                }
+                drawRect(background)
+                val center = Offset(size.width * animatedGlowX, fadeHeight * animatedGlowY)
+                val radius = if (isDark) fadeHeight * 0.7f else minOf(fadeHeight * 0.7f, 235.dp.toPx())
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -242,8 +243,8 @@ internal fun OnboardingContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(vertical = if (maxHeight < 540.dp) 8.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (maxHeight < 540.dp) 10.dp else 20.dp),
         ) {
             // Full-bleed HorizontalPager (스와이프 시 좌우 잘림 방지)
             HorizontalPager(
@@ -256,42 +257,14 @@ internal fun OnboardingContent(
                 val slide = onboardingSlides[page]
                 val isActive = pagerState.currentPage == page
 
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val pageHeight = maxHeight
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = pageHeight)
-                            .padding(horizontal = horizontalPadding),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Spacer(Modifier.height(6.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 356.dp)
-                                .padding(vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OnboardingVisualStage(
-                                index = slide.id,
-                                isActive = isActive,
-                                isDark = isDark,
-                                ink = ink,
-                            )
+                val copyModifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = copyInset)
+                Layout(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding),
+                    content = {
+                        Box(Modifier.widthIn(max = 356.dp).fillMaxWidth()) {
+                            OnboardingVisualStage(slide.id, isActive, isDark, ink)
                         }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 680.dp)
-                                .padding(horizontal = copyInset)
-                                .heightIn(min = 112.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
+                        Box(copyModifier) {
                             Text(
                                 text = slide.badge,
                                 color = badgeColor,
@@ -305,23 +278,45 @@ internal fun OnboardingContent(
                                     )
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                             )
-
-                            Text(
-                                text = slide.title,
-                                color = ink,
-                                fontSize = 24.sp,
-                                letterSpacing = (-0.5).sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                style = compactStyle(lineHeight = 31.sp),
-                            )
-
-                            Text(
-                                text = slide.description,
-                                color = ink.copy(alpha = 0.78f),
-                                fontSize = 14.sp,
-                                style = compactStyle(lineHeight = 21.sp),
-                            )
                         }
+                        Text(
+                            modifier = copyModifier,
+                            text = slide.title,
+                            color = ink,
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.5).sp,
+                            fontWeight = FontWeight.Bold,
+                            style = compactStyle(lineHeight = 28.sp),
+                        )
+                        Text(
+                            modifier = copyModifier,
+                            text = slide.description,
+                            color = ink.copy(alpha = 0.78f),
+                            fontSize = 15.sp,
+                            style = compactStyle(lineHeight = 21.sp),
+                        )
+                    },
+                ) { children, bounds ->
+                    val natural = Constraints(maxWidth = bounds.maxWidth)
+                    val (preview, badge, title, description) = children.map { it.measure(natural) }
+                    val gap = 10.dp.roundToPx()
+                    val textHeight = title.height + gap + description.height
+                    val copyHeight = textHeight + gap + badge.height
+                    val height = maxOf(bounds.minHeight, copyHeight)
+                    val room = height - copyHeight - 2 * gap
+                    layout(bounds.maxWidth, height) {
+                        if (room >= 72.dp.roundToPx() && preview.height > 0) {
+                            val scale = minOf(1f, room.toFloat() / preview.height)
+                            preview.placeWithLayer((bounds.maxWidth - preview.width) / 2, (room - preview.height) / 2 + gap) {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                        }
+                        val x = (bounds.maxWidth - title.width) / 2
+                        val y = height - textHeight
+                        badge.place(x, height - copyHeight)
+                        title.place(x, y)
+                        description.place(x, y + title.height + gap)
                     }
                 }
             }
@@ -329,10 +324,11 @@ internal fun OnboardingContent(
             // 하단 인디케이터 + CTA + 비공식 고지
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding)
                     .widthIn(max = 680.dp)
+                    .fillMaxWidth()
                     .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = horizontalPadding + copyInset),
+                    .padding(horizontal = copyInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -381,12 +377,12 @@ internal fun OnboardingContent(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .heightIn(min = 54.dp)
                         .testTag("login_start"),
                 ) {
                     Text(
                         text = "KLAS 계정으로 시작하기",
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.width(8.dp))

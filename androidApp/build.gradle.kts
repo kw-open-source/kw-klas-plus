@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.google.gms.google-services") version "4.4.4" apply false
+    id("com.google.gms.google-services") version "4.6.0" apply false
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
     id("io.sentry.android.gradle") version "6.24.0"
@@ -19,7 +19,12 @@ if (file("google-services.json").exists()) {
 }
 
 dependencies {
-    implementation("com.google.firebase:firebase-messaging:25.0.1")
+    constraints {
+        implementation("com.google.guava:guava:33.8.0-android") {
+            because("Media3 전이 의존성의 역직렬화 취약점 방지 (GHSA-xxph-c9ww-hj94)")
+        }
+    }
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation(libs.androidx.compose.foundation.layout)
     implementation(projects.shared)
 
@@ -37,23 +42,23 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-    implementation("io.sentry:sentry-android:8.20.0")
+    implementation("io.sentry:sentry-android:8.69.1")
     implementation(libs.androidx.core.ktx)
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.webkit)
     implementation("com.google.android.material:material:1.14.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("androidx.lifecycle:lifecycle-process:2.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.3")
-    implementation("androidx.biometric:biometric:1.4.0-alpha02")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:${libs.versions.kotlinx.coroutines.get()}")
+    implementation("androidx.lifecycle:lifecycle-process:${libs.versions.androidx.lifecycle.get()}")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:${libs.versions.androidx.lifecycle.get()}")
+    implementation("androidx.biometric:biometric:1.4.0")
+    implementation("androidx.security:security-crypto:1.1.0")
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("com.github.androidmads:QRGenerator:1.0.1")
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.2.0")
     implementation("com.google.android.play:app-update-ktx:2.1.0")
 
     testImplementation(libs.junit)

@@ -40,7 +40,11 @@ class ReminderEngineTest {
         var items=emptyList<ReminderDeadline>()
         var failure=false
         var isComplete = true
-        override suspend fun deadlines(term: String)=if(failure)ReminderSourceResult.Retry else ReminderSourceResult.Success(items, isComplete)
+        var calls = 0
+        override suspend fun deadlines(term: String): ReminderSourceResult<List<ReminderDeadline>> {
+            calls++
+            return if(failure)ReminderSourceResult.Retry else ReminderSourceResult.Success(items, isComplete)
+        }
     }
     private class Fixture {
         val store=Store();val platform=Platform();val source=Source()
@@ -54,6 +58,28 @@ class ReminderEngineTest {
         suspend fun enable() { engine.setEnabled(true) }
         fun item(id: String)=ReminderDeadline(id,null,now+60*60*1000)
     }
+    @Test fun needsLoginSurvivesSuppressionAndRestartUntilHomeRecovers() = runBlocking {
+        val f = Fixture()
+        f.enable()
+        val engine = f.engine
+        engine.acceptHomeDeadlines(engine.beginHomeDeadlineRefresh(),
+            com.icecream.kwklasplus.core.academic.DeadlinesResult.SessionExpired)
+        f.background = false
+        engine.refresh()
+        f.background = true
+        f.now = ReminderTime.parse("2026-10-03 01:00:00")!!
+        f.engine().refresh()
+        f.now = ReminderTime.parse("2026-10-03 10:00:00")!!
+        f.engine().refresh()
+        assertEquals(0, f.source.calls)
+        assertEquals("NEEDS_LOGIN", f.engine().snapshot().deadlineStatus)
+        val restarted = f.engine()
+        restarted.acceptHomeDeadlines(restarted.beginHomeDeadlineRefresh(),
+            com.icecream.kwklasplus.core.academic.DeadlinesResult.Success(emptyList(), emptyList(), f.now, f.now))
+        restarted.refresh()
+        assertEquals(1, f.source.calls)
+    }
+
     @Test fun failedOsPostDoesNotConsumeClaimAndNextRefreshRetries()=runBlocking {
         val f=Fixture();f.enable();f.source.items=listOf(f.item("A"))
         f.platform.postSucceeds=false;f.engine.refresh()
@@ -150,8 +176,10 @@ class ReminderEngineTest {
             assertTrue(f.engine.snapshot().claims.isEmpty())
             assertEquals("QUIET_HOURS",f.engine.snapshot().deadlineStatus)
         }
+        assertEquals(0,f.source.calls)
         f.now=ReminderTime.parse("2026-10-03 08:00:00")!!
         f.source.items=listOf(f.item("B"));f.engine.refresh()
+        assertEquals(1,f.source.calls)
         assertEquals(1,f.platform.posted.size)
         assertEquals(setOf("user/B"),f.engine.snapshot().claims.single().keys)
     }
@@ -235,8 +263,11 @@ class ReminderEngineTest {
     @Test fun backgroundJobWhileAppIsVisibleDoesNotConsumeDailyClaim()=runBlocking {
         val f=Fixture();f.enable();f.source.items=listOf(f.item("A"));f.background=false
         f.engine.refresh();f.engine().refresh()
+        assertEquals(0,f.source.calls)
         assertTrue(f.platform.messages.isEmpty());assertTrue(f.engine.snapshot().claims.isEmpty())
+        assertEquals("FOREGROUND_SUPPRESSED",f.engine.snapshot().deadlineStatus)
         f.background=true;f.engine().refresh()
+        assertEquals(1,f.source.calls)
         assertEquals(1,f.platform.messages.size)
     }
     @Test fun foregroundTransitionDuringPermissionCheckDoesNotClaim()=runBlocking {

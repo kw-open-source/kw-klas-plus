@@ -22,6 +22,7 @@ final class WebViewHolder: NSObject, ObservableObject {
     @Published private(set) var webSheetDimOpacity = 0.0
 
     private var _webView: WKWebView?
+    private(set) var initialRequestURL: URL?
     private(set) var navigationGeneration = 0
     private var bridgeAdapter: IosBridgeMessageAdapter?
     private let webSheetDimmingObserver = WebSheetDimmingObserver()
@@ -43,6 +44,9 @@ final class WebViewHolder: NSObject, ObservableObject {
     private var loadingLocalPdf = false
     private var webContentTerminationRetryUsed = false
     private var pendingDocumentStartScripts: [WKUserScript] = []
+    private var pendingCustomScripts: [WKUserScript] = []
+    private var pendingScriptMessageHandlers: [(name: String, handler: WKScriptMessageHandler)] = []
+    private var installedScriptMessageHandlerNames: [String] = []
     var onNavigationStateChange: ((WebNavigationState) -> Void)?
 
     static var websiteDataStore: WKWebsiteDataStore { .default() }
@@ -113,6 +117,13 @@ final class WebViewHolder: NSObject, ObservableObject {
         for script in pendingDocumentStartScripts {
             configuration.userContentController.addUserScript(script)
         }
+        for script in pendingCustomScripts {
+            configuration.userContentController.addUserScript(script)
+        }
+        for entry in pendingScriptMessageHandlers {
+            configuration.userContentController.add(entry.handler, name: entry.name)
+            installedScriptMessageHandlerNames.append(entry.name)
+        }
         configuration.userContentController.addUserScript(
             WKUserScript(
                 source: WebSurfaceViewportScript.source,
@@ -165,6 +176,26 @@ final class WebViewHolder: NSObject, ObservableObject {
         )
     }
 
+    func addUserScript(
+        _ source: String,
+        injectionTime: WKUserScriptInjectionTime,
+        forMainFrameOnly: Bool
+    ) {
+        precondition(_webView == nil, "user script는 WKWebView 생성 전에 설치해야 한다")
+        pendingCustomScripts.append(
+            WKUserScript(
+                source: source,
+                injectionTime: injectionTime,
+                forMainFrameOnly: forMainFrameOnly
+            )
+        )
+    }
+
+    func addScriptMessageHandler(_ handler: WKScriptMessageHandler, name: String) {
+        precondition(_webView == nil, "script message handler는 WKWebView 생성 전에 설치해야 한다")
+        pendingScriptMessageHandlers.append((name: name, handler: handler))
+    }
+
     /// WKWebView 생성 전에만 호출
     func installBridge(
         surface: BridgeSurface,
@@ -199,6 +230,10 @@ final class WebViewHolder: NSObject, ObservableObject {
         return holder
     }
 
+    func endEditing() {
+        _webView?.endEditing(true)
+    }
+
     func evaluate(_ script: WebScript, completion: ((Any?) -> Void)? = nil) {
         guard !isDisposed else {
             completion?(nil)
@@ -227,12 +262,32 @@ final class WebViewHolder: NSObject, ObservableObject {
         }
     }
 
+    func evaluate(_ script: WebScript, in frame: WKFrameInfo, completion: ((Any?) -> Void)? = nil) {
+        evaluateRaw(script.reveal(), in: frame, completion: completion)
+    }
+
+    func evaluateRaw(_ source: String, in frame: WKFrameInfo, completion: ((Any?) -> Void)? = nil) {
+        guard !isDisposed else {
+            completion?(nil)
+            return
+        }
+        webView.evaluateJavaScript(source, in: frame, in: .page) { result in
+            switch result {
+            case .success(let value):
+                completion?(value)
+            case .failure:
+                completion?(nil)
+            }
+        }
+    }
+
     var autoDismissJavaScriptAlerts: Bool = false
     var autoDismissJavaScriptConfirms: Bool = false
     var suppressJavaScriptAlertContaining: String?
     var onSuppressedJavaScriptAlert: (() -> Void)?
     var onJavaScriptAlertReceived: ((String) -> Void)?
     var onWebContentProcessDidTerminate: (() -> Void)?
+    var shouldReloadOnWebContentProcessDidTerminate: (() -> Bool)?
     var onWindowCloseRequested: (() -> Void)?
 
     func confirmJavaScriptAlert() {
@@ -304,6 +359,7 @@ final class WebViewHolder: NSObject, ObservableObject {
     func loadRequest(_ request: URLRequest) {
         guard !isDisposed else { return }
         webContentTerminationRetryUsed = false
+        if navigationState.loadPhase == .idle { initialRequestURL = request.url }
         webView.load(request)
     }
 
@@ -358,6 +414,12 @@ final class WebViewHolder: NSObject, ObservableObject {
         webSheetDimOpacity = opacity
     }
 
+    @MainActor
+    func refreshWebSheetDimming() {
+        guard !isDisposed, let view = _webView else { return }
+        webSheetDimmingObserver.refresh(from: view)
+    }
+
     func dispose() {
         guard !isDisposed else { return }
         isDisposed = true
@@ -384,6 +446,11 @@ final class WebViewHolder: NSObject, ObservableObject {
             return
         }
         webSheetDimmingObserver.remove(from: view.configuration.userContentController)
+        for name in installedScriptMessageHandlerNames {
+            view.configuration.userContentController.removeScriptMessageHandler(forName: name)
+        }
+        installedScriptMessageHandlerNames.removeAll()
+        pendingScriptMessageHandlers.removeAll()
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
@@ -450,6 +517,7 @@ final class WebViewHolder: NSObject, ObservableObject {
             clearInlinePdf()
         }
         let phase: WebLoadPhase = url.map { .loading(url: $0) } ?? .loading(url: view.url?.absoluteString ?? "")
+        if phase != .loading(url: "") { initialRequestURL = nil }
         navigationState = WebNavigationState(
             loadPhase: phase,
             canGoBack: view.canGoBack,
@@ -628,8 +696,11 @@ final class WebViewHolder: NSObject, ObservableObject {
             return
         }
         webContentTerminationRetryUsed = true
+        let shouldReload = shouldReloadOnWebContentProcessDidTerminate?() ?? true
         onWebContentProcessDidTerminate?()
-        view.reload()
+        if shouldReload {
+            view.reload()
+        }
     }
 
     private func startDownload(_ request: FileTransferRequest) {

@@ -100,10 +100,10 @@ jobs:
 
   ios-release:
     name: iOS release build
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -245,10 +245,10 @@ jobs:
 
   ios-platform:
     name: iOS simulator platform tests
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 55
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -269,7 +269,7 @@ jobs:
 
       - name: Boot a dedicated iPhone simulator
         run: |
-          udid=$(xcrun simctl create "KLAS-E2E-$GITHUB_RUN_ID" 'iPhone 17' com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          udid=$(xcrun simctl create "KLAS-E2E-$GITHUB_RUN_ID" 'iPhone 17')
           echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
@@ -322,10 +322,10 @@ jobs:
 
   ios-e2e:
     name: iOS simulator XCTest E2E
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -344,7 +344,7 @@ jobs:
           build-for-testing
       - name: Boot dedicated iPhone
         run: |
-          udid=$(xcrun simctl create "KLAS-XCTest-$GITHUB_RUN_ID" 'iPhone 17' com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          udid=$(xcrun simctl create "KLAS-XCTest-$GITHUB_RUN_ID" 'iPhone 17')
           echo "XCTEST_DEVICE=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
@@ -391,32 +391,3 @@ jobs:
         run: |
           xcrun simctl shutdown "$XCTEST_DEVICE" || true
           xcrun simctl delete "$XCTEST_DEVICE" || true
-
-  promote:
-    name: Promote validated main commit to release
-    concurrency:
-      group: promote-release
-      cancel-in-progress: false
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [android-release, ios-release, android-e2e, ios-e2e, ios-platform]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - name: Fast-forward release
-        run: |
-          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main refs/heads/release:refs/remotes/origin/release
-          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
-            echo 'A newer main commit has its own release validation run.'
-            exit 0
-          fi
-          if ! git merge-base --is-ancestor origin/release "$GITHUB_SHA"; then
-            echo '::error::release cannot be fast-forwarded to the validated main commit.'
-            exit 1
-          fi
-          git push origin "$GITHUB_SHA:refs/heads/release"

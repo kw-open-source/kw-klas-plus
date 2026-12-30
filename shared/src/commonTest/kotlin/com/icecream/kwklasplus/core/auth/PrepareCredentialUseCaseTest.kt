@@ -56,6 +56,20 @@ class PrepareCredentialUseCaseTest {
         )
     }
 
+    @Test
+    fun oldRejectionDoesNotClearNewPasswordOrAnotherAccount() = runPrepareCredentialTest {
+        val store = SerializedCredentialStore(FakeCredentialStore())
+        val old = StoredCredential("user", SecretValue.of("old"))
+        val fresh = old.copy(encryptedPassword = SecretValue.of("fresh"))
+        store.save(old)
+        store.save(fresh)
+        store.clearPasswordIfMatches(old)
+        store.clearPasswordIfMatches(fresh.copy(accountId = "other"))
+        assertEquals(fresh, store.load())
+        store.clearPasswordIfMatches(fresh)
+        assertNull(store.load())
+    }
+
     private class FakeCredentialStore(
         private val failSave: Boolean = false,
     ) : CredentialStore {

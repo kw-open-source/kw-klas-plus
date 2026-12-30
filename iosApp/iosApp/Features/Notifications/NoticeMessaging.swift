@@ -215,7 +215,7 @@ final class NoticePresentation: ObservableObject {
         guard let scene = activatedScene ?? scenes.first(where: { $0.activationState == .foregroundActive })
             ?? scenes.first(where: { $0.activationState == .foregroundInactive }) else { return }
         presentedID = notice.id
-        player?.prepareForPublicNotice()
+        player?.requestAutomaticPictureInPicture()
         if !notice.inApp {
             hideReader()
             openBrowser(notice.url) { opened in
@@ -275,34 +275,54 @@ struct PublicNoticeScreen: View {
     @State private var navigation = PublicNoticeReader.Coordinator()
     @Environment(\.openURL) private var openURL
 
+    @Environment(\.usesVerticalWebToolbar) private var verticalToolbar
+
     var body: some View {
         PublicNoticeReader(url: url, navigation: navigation)
             .ignoresSafeArea(.container, edges: .bottom)
-            .background(KlasTheme.background.ignoresSafeArea(.container, edges: .top))
-            .toolbar(.hidden, for: .navigationBar)
-            .overlay(alignment: .topLeading) {
-                FloatingWebButton(systemImage: "chevron.left") {
-                    if let view = navigation.view, view.canGoBack { view.goBack() }
-                    else if let close { close() }
-                    else { dismiss() }
+            .background(KlasTheme.background.ignoresSafeArea(.container))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(verticalToolbar ? .visible : .hidden, for: .navigationBar)
+            .toolbar {
+                if verticalToolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: goBack) { Label("뒤로", systemImage: "chevron.left") }
+                            .accessibilityIdentifier("toolbar_web_back")
+                    }
+                    ToolbarItem(placement: .klasPinnedTrailing) {
+                        Button(action: openInBrowser) { Label("다른 브라우저로 열기", systemImage: "arrow.up.right.square") }
+                            .accessibilityIdentifier("public_notice_browser")
+                    }
                 }
-                .accessibilityLabel("뒤로")
-                .accessibilityIdentifier("floating_web_back")
-                .padding(.leading, 16)
-                .padding(.top, 4)
             }
-            .overlay(alignment: .topTrailing) {
-                FloatingWebButton(systemImage: "arrow.up.right.square") {
-                    let current = navigation.view?.url
-                    openURL(current.flatMap {
-                        NoticeLink.shared.inApp(url: $0.absoluteString, external: false) ? $0 : nil
-                    } ?? url)
+            .overlay(alignment: .top) {
+                if !verticalToolbar {
+                    HStack {
+                        FloatingWebButton(systemImage: "chevron.left", action: goBack)
+                            .accessibilityLabel("뒤로")
+                            .accessibilityIdentifier("floating_web_back")
+                        Spacer()
+                        FloatingWebButton(systemImage: "arrow.up.right.square", action: openInBrowser)
+                            .accessibilityLabel("다른 브라우저로 열기")
+                            .accessibilityIdentifier("public_notice_browser")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
                 }
-                .accessibilityLabel("다른 브라우저로 열기")
-                .accessibilityIdentifier("public_notice_browser")
-                .padding(.trailing, 16)
-                .padding(.top, 4)
             }
+    }
+
+    private func goBack() {
+        if let view = navigation.view, view.canGoBack { view.goBack() }
+        else if let close { close() }
+        else { dismiss() }
+    }
+
+    private func openInBrowser() {
+        let current = navigation.view?.url
+        openURL(current.flatMap {
+            NoticeLink.shared.inApp(url: $0.absoluteString, external: false) ? $0 : nil
+        } ?? url)
     }
 }
 

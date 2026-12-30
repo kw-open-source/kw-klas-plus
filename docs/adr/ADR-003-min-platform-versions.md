@@ -30,4 +30,4 @@
 
 - iOS 빌드 설정의 deployment target 단일 출처는 `Config.xcconfig`다.
 - 기여자 환경 표는 `CONTRIBUTING.md`가 `libs.versions.toml`·wrapper·xcconfig와 일치해야 한다.
-- CI의 iOS 빌드 기준은 `.github/workflows/ci.yml`의 Xcode 26.5다. iOS 27 SDK에만 있는 API는 `#if compiler(>=6.4)`로 감싸 Xcode 26.5에서도 빌드되게 하고, Xcode 27 동작은 로컬에서 검증한다. CI를 Xcode 27로 올릴 때는 GitHub 러너 정식 이미지 제공 여부와 Kotlin/Native 조합을 함께 검증한다.
+- 릴리스 검증은 `.github/workflows/release.yml`의 `xcode-27` 러너와 Xcode 27.3을 사용한다. PR의 `.github/workflows/ci.yml`은 JVM 테스트를 실행한다. iOS 27 SDK 전용 API에는 이전 컴파일러와의 호환을 위해 `#if compiler(>=6.4)` 조건을 유지한다.

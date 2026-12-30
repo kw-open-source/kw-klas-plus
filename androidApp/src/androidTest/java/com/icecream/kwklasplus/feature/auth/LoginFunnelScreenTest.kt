@@ -9,6 +9,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,11 +41,15 @@ class LoginFunnelScreenTest {
     }
 
     @Test
-    fun loginSecurityLinkFollowsExplanation() {
+    fun studentIdShowsSecurityAndTermsBelowSubmit() {
         rule.setContent {
             KlasPlusTheme { funnel(funnelState(LoginFunnelStep.StudentId), {}, onContinue = {}) }
         }
-        rule.onNodeWithTag("login_security_link").assertDoesNotExist()
+        val security = rule.onNodeWithTag("login_security_link").performScrollTo().assertIsDisplayed()
+        val terms = rule.onNodeWithTag("login_terms_notice").getUnclippedBoundsInRoot()
+        val submit = rule.onNodeWithTag("login_submit").getUnclippedBoundsInRoot()
+        org.junit.Assert.assertTrue(terms.top >= submit.bottom)
+        org.junit.Assert.assertTrue(security.getUnclippedBoundsInRoot().top >= terms.bottom)
         rule.onNodeWithText("로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.").assertIsDisplayed()
     }
 
@@ -77,16 +83,19 @@ class LoginFunnelScreenTest {
     }
 
     @Test
-    fun termsAreOnlyShownOnStudentIdStep() {
+    fun termsAreShownOnLoginInputStepsOnly() {
         var state by mutableStateOf(funnelState(LoginFunnelStep.StudentId))
         rule.setContent {
             KlasPlusTheme { funnel(state, {}, onContinue = {}) }
         }
-        rule.onNodeWithText("이용약관").assertIsDisplayed()
+        rule.onNodeWithTag("login_terms_notice").assertExists()
         rule.runOnIdle { state = funnelState(LoginFunnelStep.Password) }
-        rule.onNodeWithText("이용약관").assertDoesNotExist()
+        rule.onNodeWithTag("login_security_link").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("login_terms_notice").assertIsDisplayed()
+        rule.onNodeWithText("로그인하면 이용약관 및 개인정보 처리방침에 동의하게 됩니다.").assertIsDisplayed()
         rule.runOnIdle { state = funnelState(LoginFunnelStep.Agreements) }
-        rule.onNodeWithText("이용약관").assertDoesNotExist()
+        rule.onNodeWithTag("login_terms_notice").assertDoesNotExist()
+        rule.onNodeWithText("이용약관", substring = true).assertDoesNotExist()
         rule.onNodeWithText("시작하기").assertIsDisplayed()
     }
 

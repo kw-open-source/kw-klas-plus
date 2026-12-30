@@ -124,9 +124,14 @@ object IosReminderRuntime {
     fun allowsPresentation(generation: Long,kind: String,occurrenceId: String,done: (Boolean)->Unit) {
         scope.launch { done(runCatching { engine?.snapshot()?.let { state -> engine?.isReady()==true && kind=="deadline" && state.ownerHash.isNotBlank() && state.generation==generation && state.deadlineEnabled && state.claims.any { it.batchId==occurrenceId && it.ownerHash==state.ownerHash } } ?: false }.getOrDefault(false)) }
     }
-    fun isEnabled(done: (Boolean)->Unit) { scope.launch { done(runCatching { engine?.snapshot()?.let { engine?.isReady()==true && it.ownerHash.isNotBlank() && it.deadlineEnabled } ?: false }.getOrDefault(false)) } }
+    fun isEnabled(done: (Boolean)->Unit) { scope.launch { done(runCatching { engine?.snapshot()?.let { engine?.isReady()==true && it.ownerHash.isNotBlank() && it.deadlineEnabled && it.deadlineStatus != "NEEDS_LOGIN" } ?: false }.getOrDefault(false)) } }
     suspend fun beginDeadlineRefresh(): ReminderDeadlineTicket? = if (com.icecream.kwklasplus.core.demo.DemoSession.active) null else engine?.beginHomeDeadlineRefresh()
-    suspend fun acceptHomeDeadlines(ticket: ReminderDeadlineTicket?,result: com.icecream.kwklasplus.core.academic.DeadlinesResult) { if(ticket!=null)engine?.acceptHomeDeadlines(ticket,result) }
+    suspend fun acceptHomeDeadlines(ticket: ReminderDeadlineTicket?,result: com.icecream.kwklasplus.core.academic.DeadlinesResult) {
+        if(ticket!=null) {
+            engine?.acceptHomeDeadlines(ticket,result)
+            host?.preferencesChanged()
+        }
+    }
     fun foreground() { if (com.icecream.kwklasplus.core.demo.DemoSession.active) return; scope.launch { runCatching { engine?.snapshot() } } }
     fun refresh(done: (String)->Unit): IosReminderRefreshTask {
         val job=scope.launch {

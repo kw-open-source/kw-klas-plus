@@ -2,22 +2,27 @@ import SwiftUI
 
 struct FunnelGlow: View {
     var animates = true
+    var login = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drift = false
     var body: some View {
+        let blush = login && colorScheme == .light
+        let rose = blush ? Color(red: 1, green: 0.65, blue: 0.73) : KlasTheme.primary
+        let peach = blush ? Color(red: 1, green: 0.78, blue: 0.68) : Color.cyan
         GeometryReader { geometry in
             ZStack(alignment: .top) {
-                LinearGradient(colors: [KlasTheme.primary.opacity(0.12), .clear], startPoint: .top, endPoint: .bottom)
-                Ellipse().fill(KlasTheme.primary.opacity(0.18))
+                LinearGradient(colors: [rose.opacity(0.12), rose.opacity(0)], startPoint: .top, endPoint: .bottom)
+                Ellipse().fill(rose.opacity(0.18))
                     .frame(width: geometry.size.width * 0.85, height: 220)
                     .offset(x: reduceMotion ? -60 : drift ? 50 : -80, y: -110)
-                Ellipse().fill(Color.cyan.opacity(0.10))
+                Ellipse().fill(peach.opacity(blush ? 0.18 : 0.10))
                     .frame(width: geometry.size.width * 0.6, height: 180)
                     .offset(x: reduceMotion ? 90 : drift ? -30 : 130, y: -55)
             }
             .blur(radius: 38)
         }
-        .frame(height: 300)
+        .frame(height: blush ? 230 : 300)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
