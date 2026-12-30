@@ -25,6 +25,21 @@
 			</array>
 		</dict>
 	</array>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>클라스 플러스</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>클라스</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>클래스 플러스</string>
+		</dict>
+	</array>
 	<key>KLASAppGroupIdentifier</key>
 	<string>$(APP_GROUP_IDENTIFIER)</string>
 	<key>UIBackgroundModes</key>
