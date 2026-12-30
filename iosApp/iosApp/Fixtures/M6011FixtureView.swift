@@ -1,9 +1,12 @@
 import SwiftUI
+import Shared
 
 #if DEBUG
 
 enum M6011UITestConfiguration {
     static let launchArgument = "-m6011-ui-test"
+
+    static let testsHeader = ProcessInfo.processInfo.arguments.contains("-test-web-header")
 
     static var isEnabled: Bool {
         ProcessInfo.processInfo.arguments.contains(launchArgument)
@@ -33,7 +36,22 @@ final class M6011FixtureModel: ObservableObject {
 
     init() {
         holder = WebViewHolder()
-        holder.loadHTML(Self.html, baseURL: Self.baseURL)
+        if M6011UITestConfiguration.testsHeader {
+            holder.loadHTML("""
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>body{padding-top:80px} html[data-klas-floating-back] #plain, html:not([data-klas-floating-back]) #integrated {display:none}</style>
+                <div id="plain">System header</div><div id="integrated">Integrated header</div>
+                <script>
+                window.klasEnableFloatingBack = url => {
+                  if (url !== location.href) return null;
+                  document.documentElement.dataset.klasFloatingBack = location.pathname;
+                  return 1040;
+                };
+                </script>
+                """, baseURL: URL(string: KlasUrls.shared.LECTURE_HOME)!)
+        } else {
+            holder.loadHTML(Self.html, baseURL: Self.baseURL)
+        }
     }
 
     deinit {
@@ -83,6 +101,20 @@ struct M6011FixtureRootView: View {
     @AccessibilityFocusState private var focusedControl: FixtureFocus?
 
     var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("-test-notice-header") {
+            NavigationStack {
+                PublicNoticeScreen(url: URL(string: "about:blank")!)
+            }
+        } else if M6011UITestConfiguration.testsHeader {
+            NavigationStack {
+                PushedWebStack(holder: model.holder, onBack: {})
+            }
+        } else {
+            regularFixture
+        }
+    }
+
+    private var regularFixture: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
                 WebViewContainer(

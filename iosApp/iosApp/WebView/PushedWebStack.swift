@@ -34,8 +34,9 @@ struct PushedWebStack: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: onBack) {
-                    Image(systemName: "chevron.left")
+                    Label("뒤로", systemImage: "chevron.left")
                 }
+                .accessibilityIdentifier("toolbar_web_back")
             }
             if holder.shareableFileURL != nil {
                 ToolbarItem(placement: .klasPinnedTrailing) {

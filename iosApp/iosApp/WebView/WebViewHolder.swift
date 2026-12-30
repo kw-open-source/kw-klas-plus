@@ -22,6 +22,7 @@ final class WebViewHolder: NSObject, ObservableObject {
     @Published private(set) var webSheetDimOpacity = 0.0
 
     private var _webView: WKWebView?
+    private(set) var initialRequestURL: URL?
     private(set) var navigationGeneration = 0
     private var bridgeAdapter: IosBridgeMessageAdapter?
     private let webSheetDimmingObserver = WebSheetDimmingObserver()
@@ -358,6 +359,7 @@ final class WebViewHolder: NSObject, ObservableObject {
     func loadRequest(_ request: URLRequest) {
         guard !isDisposed else { return }
         webContentTerminationRetryUsed = false
+        if navigationState.loadPhase == .idle { initialRequestURL = request.url }
         webView.load(request)
     }
 
@@ -509,6 +511,7 @@ final class WebViewHolder: NSObject, ObservableObject {
             clearInlinePdf()
         }
         let phase: WebLoadPhase = url.map { .loading(url: $0) } ?? .loading(url: view.url?.absoluteString ?? "")
+        if phase != .loading(url: "") { initialRequestURL = nil }
         navigationState = WebNavigationState(
             loadPhase: phase,
             canGoBack: view.canGoBack,

@@ -88,3 +88,62 @@ final class WebSurfaceAccessibilityTests: XCTestCase {
                       "화면에서 사라지지 않음: \(element)", file: file, line: line)
     }
 }
+
+#if compiler(>=6.4.1) && targetEnvironment(simulator)
+@MainActor
+final class DuoHeaderTests: XCTestCase {
+    func testHingeAndRotation() throws {
+        try checkHeader(notice: false)
+    }
+
+    func testNoticeHeaderDuringHingeAndRotation() throws {
+        try checkHeader(notice: true)
+    }
+
+    private func checkHeader(notice: Bool) throws {
+        let device = XCUIDevice.shared
+        guard #available(iOS 27.1, *), let hinge = device.hinge else { throw XCTSkip("Duo 전용") }
+        let angle = hinge.angle
+        let orientation = device.orientation
+        let app = XCUIApplication()
+        app.launchArguments = ["-m6011-ui-test", notice ? "-test-notice-header" : "-test-web-header"]
+        app.launch()
+        defer {
+            app.terminate()
+            hinge.angle = angle
+            device.orientation = orientation
+        }
+        let poses: [(angle: CGFloat, orientation: UIDeviceOrientation, integrated: Bool)] = [
+            (0, .portrait, false),
+            (0, .landscapeLeft, false),
+            (.pi, .landscapeLeft, true),
+            (.pi, .portrait, false),
+            (.pi, .landscapeLeft, true),
+            (0, .landscapeLeft, false),
+            (0, .portrait, false)
+        ]
+        for pose in poses {
+            if hinge.angle != pose.angle { hinge.angle = pose.angle }
+            if device.orientation != pose.orientation { device.orientation = pose.orientation }
+            let native = app.buttons["toolbar_web_back"]
+            let floating = app.buttons["floating_web_back"]
+            let plain = app.staticTexts["System header"]
+            let integrated = app.staticTexts["Integrated header"]
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let button = pose.integrated ? floating : native
+                let other = pose.integrated ? native : floating
+                guard button.exists && button.isHittable && !other.exists else { return false }
+                if notice {
+                    let browser = app.buttons["public_notice_browser"]
+                    guard browser.exists, browser.isHittable else { return false }
+                    return pose.integrated
+                        ? abs(browser.frame.midY - button.frame.midY) < 2
+                        : abs(browser.frame.midX - button.frame.midX) < 8
+                }
+                return integrated.exists == pose.integrated && plain.exists != pose.integrated
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter().wait(for: [settled], timeout: 8), .completed, "Duo \(pose)")
+        }
+    }
+}
+#endif

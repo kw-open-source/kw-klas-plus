@@ -1347,13 +1347,15 @@ struct VideoView: View {
                 Button {
                     model.handleBack(dismiss: { dismiss() })
                 } label: {
-                    Image(systemName: "chevron.left")
+                    Label("뒤로", systemImage: "chevron.left")
                 }
+                .accessibilityIdentifier("toolbar_web_back")
             }
         }
         .floatingWebBack(
             holder: model.listHolder,
             enabled: showsList,
+            initialURL: URL(string: KlasUrls.shared.ONLINE_LECTURE),
             onBack: { model.handleBack(dismiss: { dismiss() }) }
         )
         .webJavaScriptAlert(

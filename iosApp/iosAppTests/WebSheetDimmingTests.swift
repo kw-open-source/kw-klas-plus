@@ -7,6 +7,67 @@ import XCTest
 
 @MainActor
 final class WebSheetDimmingTests: XCTestCase {
+    func testFloatingBackKeepsFrameWhileLoadingAndNegotiatingHeader() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *), scene.traitCollection.verticalBarEdge != .unspecified {
+            throw XCTSkip("측면 툴바 전환은 Duo UI 테스트에서 검증")
+        }
+        #endif
+        let oldWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let holder = WebViewHolder()
+        defer {
+            window.isHidden = true
+            oldWindow?.makeKey()
+            holder.dispose()
+        }
+        let url = try XCTUnwrap(URL(string: KlasUrls.shared.LECTURE_HOME))
+        var frames: [CGRect] = []
+        var disappearances = 0
+        let button = FloatingWebButton(systemImage: "chevron.left", action: {})
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear {
+                        frames.append(geometry.frame(in: .global))
+                    }
+                    .onChange(of: geometry.frame(in: .global)) { frames.append($0) }
+                    .onDisappear { disappearances += 1 }
+            })
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            WebViewContainer(webView: holder.webView)
+                .modifier(FloatingWebBack(holder: holder, enabled: true, initialURL: url, backButton: button))
+        })
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(400))
+        let initial = try XCTUnwrap(frames.last)
+        XCTAssertEqual(initial.size, CGSize(width: 44, height: 44))
+        XCTAssertGreaterThanOrEqual(initial.minY, 16)
+        frames = [initial]
+        holder.navigationDidStart(url: url.absoluteString)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(disappearances, 0)
+        holder.loadHTML("""
+            <script>
+            window.klasEnableFloatingBack = () => new Promise(resolve => {
+                window.finishHeader = () => resolve(1040);
+            });
+            </script>
+            """, baseURL: url)
+        for _ in 0..<50 {
+            if try await holder.webView.evaluateJavaScript("typeof window.finishHeader === 'function'") as? Bool == true { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(disappearances, 0)
+        _ = try await holder.webView.evaluateJavaScript("window.finishHeader(); true")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(disappearances, 0)
+        XCTAssertTrue(frames.allSatisfy { $0 == initial }, "버튼 위치 변화 \(frames)")
+        holder.loadHTML("<body>legacy</body>", baseURL: url)
+        for _ in 0..<50 where disappearances == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(disappearances, 1)
+    }
+
     func testNestedSheetsMatchOverlayOpacityAndNavigationClearsDimming() async throws {
         continueAfterFailure = false
         let host = LinkHostAdapter()

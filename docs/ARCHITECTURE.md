@@ -100,7 +100,7 @@ Android는 기존 `kw-klas-plus-android`, iOS 앱은 `kw-klas-plus-ios` Sentry �
 
 ### iOS WebView 상단 배치
 
-iOS 빌드 9 이상은 자사 WebView의 지원 화면에서 웹 헤더 왼쪽에 네이티브 뒤로가기 버튼을 겹쳐 표시합니다. 읽기 화면의 문서 제목과 목록의 제목·필터는 웹이 소유하고, iOS는 safe area·버튼·뒤로가기 제스처를 관리합니다. 현재 문서의 레이아웃 지원을 확인할 수 없으면 기존 툴바를 사용합니다. 별도 배포, Android 호환, 로컬 테스트와 롤백은 [ADR-017](adr/ADR-017-ios-web-floating-back.md)을 따릅니다.
+iOS 빌드 9 이상은 자사 WebView의 지원 화면에서 웹 헤더 왼쪽에 네이티브 뒤로가기 버튼을 겹쳐 표시합니다. 읽기 화면의 문서 제목과 목록의 제목·필터는 웹이 소유하고, iOS는 safe area·버튼·뒤로가기 제스처를 관리합니다. 지원 경로는 로딩 시작부터 같은 플로팅 버튼을 표시합니다. 웹이 지원하지 않거나 로딩에 실패하면 기존 툴바를 사용합니다. 별도 배포, Android 호환, 로컬 테스트와 롤백은 [ADR-017](adr/ADR-017-ios-web-floating-back.md)을 따릅니다.
 
 ### Bridge v1 요청과 검증
 

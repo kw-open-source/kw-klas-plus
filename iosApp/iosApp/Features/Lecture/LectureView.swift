@@ -425,8 +425,9 @@ struct LectureView: View {
                 Button {
                     model.handleBack(dismiss: { dismiss() })
                 } label: {
-                    Image(systemName: "chevron.left")
+                    Label("뒤로", systemImage: "chevron.left")
                 }
+                .accessibilityIdentifier("toolbar_web_back")
             }
             if model.uiHolder.shareableFileURL != nil || model.klasHolder.shareableFileURL != nil {
                 ToolbarItem(placement: .klasPinnedTrailing) {

@@ -53,7 +53,17 @@ final class NoticeMessagingTests: XCTestCase {
         }
         let reader = try XCTUnwrap(findReader(host.view))
         let readerFrame = reader.convert(reader.bounds, to: host.view)
-        XCTAssertEqual(readerFrame.minY, host.view.safeAreaInsets.top, accuracy: 2)
+        var expectedTop = host.view.safeAreaInsets.top
+        #if compiler(>=6.4.1)
+        if #available(iOS 27.1, *), host.traitCollection.verticalBarEdge != .unspecified {
+            // 측면 툴바의 추가 안전 영역은 NavigationStack 안쪽의 화면에 적용된다.
+            var parent = reader.next
+            while parent != nil && !(parent is UIViewController) { parent = parent?.next }
+            let content = try XCTUnwrap((parent as? UIViewController)?.view)
+            expectedTop = content.convert(content.safeAreaLayoutGuide.layoutFrame, to: host.view).minY
+        }
+        #endif
+        XCTAssertEqual(readerFrame.minY, expectedTop, accuracy: 2)
         XCTAssertFalse(reader.configuration.websiteDataStore.isPersistent)
         XCTAssertTrue(reader.configuration.userContentController.userScripts.isEmpty)
         presentation.handlePhase(.inactive)
