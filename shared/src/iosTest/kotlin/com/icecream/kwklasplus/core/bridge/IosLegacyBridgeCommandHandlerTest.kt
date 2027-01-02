@@ -53,6 +53,22 @@ class IosLegacyBridgeCommandHandlerTest {
     }
 
     @Test
+    fun siriSettingsReturnStoredBoolean() = runSuspendTest {
+        val host = RecordingSettingsHost()
+        val handler = IosSettingsLegacyBridgeCommandHandler(host)
+        handler.handle(command(BridgeMethodId.SETTINGS_OPEN_SIRI_GUIDE))
+        assertEquals(1, host.guideCount)
+        assertEquals(true, host.getSiriEnabled())
+        val off = BridgeValue.BooleanValue(false)
+        val set = handler.handle(command(BridgeMethodId.SETTINGS_SET_SIRI_ENABLED, off))
+        assertEquals(off, (set as BridgeHandlerResult.Success).value)
+        val get = handler.handle(command(BridgeMethodId.SETTINGS_GET_SIRI_ENABLED))
+        assertEquals(off, (get as BridgeHandlerResult.Success).value)
+        handler.handle(command(BridgeMethodId.SETTINGS_OPEN_SIRI_GUIDE))
+        assertEquals(1, host.guideCount)
+    }
+
+    @Test
     fun settingsGetAppLockSettingsReturnsDefaultJson() = runSuspendTest {
         val host = RecordingSettingsHost()
         val handler = IosSettingsLegacyBridgeCommandHandler(host)
@@ -215,6 +231,11 @@ private class RecordingBoardHost : BoardBridgeHost {
 }
 
 private class RecordingSettingsHost : SettingsBridgeHost {
+    var guideCount = 0
+    override fun openSiriGuide() { guideCount++ }
+    private var siri = true
+    override fun getSiriEnabled() = siri
+    override fun setSiriEnabled(enabled: Boolean): Boolean { siri = enabled; return siri }
     override fun openNoticeNotificationSettings() = Unit
     override fun completePageLoad() = Unit
     override fun changeAppTheme(type: String) = Unit

@@ -7,6 +7,8 @@ struct iOSApp: App {
     fileprivate static let installStartupServices: Void = {
         _ = HomeCoordinator.platformUserAgent()
         IosAcademicWidgets.companion.installDemoLifecycle(reloader: IosAcademicWidgetReloader())
+        AcademicSpotlightIndexer.shared.installObservers()
+        AcademicSpotlightIndexer.shared.reconcileIfNeeded()
         SentryTelemetry.start()
         AcademicReminderHost.shared.install()
     }()
@@ -72,6 +74,7 @@ private struct LaunchHostView: View {
         }
         .onChange(of: scenePhase) { phase in
             notices.handlePhase(phase)
+            if phase == .active { AcademicSpotlightIndexer.shared.reconcileIfNeeded() }
         }
         .task(id: scenePhase == .active ? notices.pending?.id : nil) {
             if scenePhase == .active { notices.presentIfNeeded() }

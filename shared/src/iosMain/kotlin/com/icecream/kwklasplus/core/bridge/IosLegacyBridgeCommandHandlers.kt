@@ -143,11 +143,18 @@ class IosSettingsLegacyBridgeCommandHandler(
         fun handleCommand(
             command: ValidatedBridgeCommand,
             host: SettingsBridgeHost,
-        ) = command.execute {
+        ) = when (command.methodId) {
+            BridgeMethodId.SETTINGS_GET_SIRI_ENABLED -> BridgeHandlerResult.Success(BridgeValue.BooleanValue(host.getSiriEnabled()))
+            BridgeMethodId.SETTINGS_SET_SIRI_ENABLED -> BridgeHandlerResult.Success(BridgeValue.BooleanValue(host.setSiriEnabled(command.boolean(0))))
+            else -> handleLegacy(command, host)
+        }
+
+        private fun handleLegacy(command: ValidatedBridgeCommand, host: SettingsBridgeHost) = command.execute {
             when (command.methodId) {
                 BridgeMethodId.SETTINGS_COMPLETE_PAGE_LOAD -> host.completePageLoad()
                 BridgeMethodId.SETTINGS_CHANGE_APP_THEME -> host.changeAppTheme(command.text(0))
                 BridgeMethodId.SETTINGS_OPEN_YEAR_HAKGI_SELECT_MODAL -> host.openYearHakgiSelectModal()
+                BridgeMethodId.SETTINGS_OPEN_SIRI_GUIDE -> if (host.getSiriEnabled()) host.openSiriGuide()
                 BridgeMethodId.SETTINGS_OPEN_NOTICE_SETTINGS -> host.openNoticeNotificationSettings()
                 BridgeMethodId.SETTINGS_OPEN_LIBRARY_QR_SETTINGS_MODAL -> host.openLibraryQRSettingsModal()
                 BridgeMethodId.SETTINGS_OPEN_EXTERNAL_LINK -> host.openExternalLink(command.text(0))

@@ -61,6 +61,9 @@ interface LinkBridgeHost {
 }
 
 interface SettingsBridgeHost {
+    fun openSiriGuide()
+    fun getSiriEnabled(): Boolean
+    fun setSiriEnabled(enabled: Boolean): Boolean
     fun openNoticeNotificationSettings()
     fun completePageLoad()
     fun changeAppTheme(type: String)

@@ -91,6 +91,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     func handleHomeLogout() {
+        AcademicSpotlightIndexer.shared.clear()
         if DemoSession.shared.active { authRuntime.endDemo() }
         authRuntime.stopSessionKeepAlive()
         activeCredential = nil
@@ -155,6 +156,7 @@ final class AuthSessionController: ObservableObject {
     }
 
     private func openDemoHome() {
+        AcademicSpotlightIndexer.shared.clear()
         activeCredential = nil
         WebViewHolder.prepareDemoNetworkRules { [weak self] ready in
             guard let self, !self.startupCancelled, DemoSession.shared.active else { return }
@@ -367,6 +369,7 @@ final class AuthSessionController: ObservableObject {
         case .retry:
             retryAuthentication()
         case .wipeAndExit:
+            AcademicSpotlightIndexer.shared.clear()
             authRuntime.wipeForFailedLogin { [weak self] in
                 Task { @MainActor in
                     self?.activeCredential = nil

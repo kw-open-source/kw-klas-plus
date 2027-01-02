@@ -179,13 +179,28 @@ class IosSharedDependencies(
         defaults.stringForKey(key)?.takeIf(String::isNotBlank)
 
     fun writeStringPreference(key: String, value: String) {
+        val previous = defaults.stringForKey(key)
         defaults.setObject(value, key)
         defaults.synchronize()
+        if ((key == LegacyPreferenceKeys.KW_ID || key == LegacyPreferenceKeys.YEAR_HAKGI) && previous != value) {
+            academicQueries?.bumpIndexGeneration()
+        }
     }
 
     fun writeStringPreferenceVerified(key: String, value: String): Boolean {
+        val previous = defaults.stringForKey(key)
         defaults.setObject(value, key)
-        return defaults.synchronize() && defaults.stringForKey(key) == value
+        val ok = defaults.synchronize() && defaults.stringForKey(key) == value
+        if (ok && (key == LegacyPreferenceKeys.KW_ID || key == LegacyPreferenceKeys.YEAR_HAKGI) && previous != value) {
+            academicQueries?.bumpIndexGeneration()
+        }
+        return ok
+    }
+
+    internal val academicQueries by lazy {
+        if (!widgetExtension && defaults == NSUserDefaults.standardUserDefaults &&
+            secureStoreOverride == null && cookieStoreOverride == null && sharedDefaults == null
+        ) com.icecream.kwklasplus.core.academic.IosAcademicQueries.store else null
     }
 
     val academicWidgetFlags by lazy {
@@ -307,6 +322,7 @@ class IosSharedDependencies(
     )
 
     fun clearNonSecretPreferences() {
+        academicQueries?.clearWork()
         defaults.removeObjectForKey(LegacyPreferenceKeys.KW_ID)
         defaults.removeObjectForKey(LegacyPreferenceKeys.KW_PASSWORD)
         defaults.removeObjectForKey(LegacyPreferenceKeys.KW_SESSION)

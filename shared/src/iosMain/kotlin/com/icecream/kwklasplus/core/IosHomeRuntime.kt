@@ -193,7 +193,12 @@ class IosHomeRuntime(
                 academicWidgets?.refreshIdentity()
                 val promptChange = AcademicTermSelector.hasNewTerm(savedList, termsResult.availableTerms)
                 val (timetableJson, deadlineJson) = coroutineScope {
-                    val timetable = async { fetchTimetable(session, agent, yearHakgi) }
+                    val timetable = async {
+                        fetchTimetable(session, agent, yearHakgi) {
+                            requestVersion == bootstrapRequestVersion &&
+                                selectedAccount == dependencies.stringPreference(LegacyPreferenceKeys.KW_ID)
+                        }
+                    }
                     val deadlines = async {
                         fetchDeadlines(session, agent, yearHakgi, selection.term.subjects) {
                             requestVersion == bootstrapRequestVersion
@@ -224,6 +229,7 @@ class IosHomeRuntime(
         session: SecretValue,
         userAgent: KlasUserAgent,
         yearHakgi: String,
+        isCurrent: () -> Boolean,
     ): String {
         val term = AcademicTermKey.parse(yearHakgi) ?: return ""
         return when (
@@ -235,7 +241,7 @@ class IosHomeRuntime(
             )
         ) {
             is TimetableResult.Success -> {
-                academicWidgets?.recordTimetable(yearHakgi, result.entriesBySubject.values.flatten())
+                if (isCurrent()) academicWidgets?.recordTimetable(yearHakgi, result.entriesBySubject.values.flatten())
                 TimetableWebCodec().encode(result.entriesBySubject)
             }
             TimetableResult.SessionExpired -> SESSION_EXPIRED
@@ -254,10 +260,12 @@ class IosHomeRuntime(
         val ticket=runCatching { com.icecream.kwklasplus.core.notification.IosReminderRuntime.beginDeadlineRefresh() }.getOrNull()
         val generation = ++searchGeneration
         val batches = mutableListOf<SearchBatch>()
+        val workTicket = dependencies.academicQueries?.beginWork()
         val result=dependencies.deadlineRepository.fetch(session,userAgent,yearHakgi,subjects) { batches.add(it) }
         if (!isCurrent() || generation != searchGeneration || account != dependencies.stringPreference(LegacyPreferenceKeys.KW_ID) || yearHakgi != dependencies.stringPreference(LegacyPreferenceKeys.YEAR_HAKGI)) return "FAILED" to ""
         if (generation == searchGeneration) searchSnapshot = SearchSnapshot(searchScope, yearHakgi, generation, batches)
         runCatching { com.icecream.kwklasplus.core.notification.IosReminderRuntime.acceptHomeDeadlines(ticket,result) }
+        dependencies.academicQueries?.recordWork(workTicket, result, yearHakgi, subjects.size)
         when (result) {
             is DeadlinesResult.Success -> academicWidgets?.recordDeadlines(yearHakgi, result.widgetDeadlines)
             is DeadlinesResult.PartialSuccess -> if (result.widgetDeadlines.isNotEmpty()) {

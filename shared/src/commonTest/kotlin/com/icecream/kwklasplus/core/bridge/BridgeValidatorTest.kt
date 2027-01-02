@@ -49,9 +49,27 @@ class BridgeValidatorTest {
     private val validator = BridgeValidator()
 
     @Test
+    fun siriSettingsOnlyAcceptTrustedSettingsBooleans() {
+        val guide = request("openSiriGuide")
+        val trusted = context(BridgeSurface.SETTINGS)
+        assertIs<BridgeValidationResult.Accepted>(validator.validate(guide, trusted))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(guide, trusted.copy(isMainFrame = false)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(guide, trusted.copy(origin = KlasUrls.KLAS_BASE)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(guide, context(BridgeSurface.HOME)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(request("openSiriGuide", BridgeValue.BooleanValue(true)), trusted))
+        val set = request("setSiriEnabled", BridgeValue.BooleanValue(true))
+        val settings = context(BridgeSurface.SETTINGS)
+        assertIs<BridgeValidationResult.Accepted>(validator.validate(set, settings))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(set, settings.copy(isMainFrame = false)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(set, settings.copy(origin = KlasUrls.KLAS_BASE)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(set, context(BridgeSurface.HOME)))
+        assertIs<BridgeValidationResult.Rejected>(validator.validate(request("setSiriEnabled", BridgeValue.Text("true")), settings))
+    }
+
+    @Test
     fun catalogCapturesEveryLegacyMethodSignature() {
-        assertEquals(97, LegacyBridgeCatalog.methods.values.sumOf { it.size })
-        assertEquals(97, BridgeMethodId.entries.size)
+        assertEquals(100, LegacyBridgeCatalog.methods.values.sumOf { it.size })
+        assertEquals(100, BridgeMethodId.entries.size)
         assertTrue(LegacyBridgeCatalog.methods.all { (surface, methods) ->
             methods.all { BridgeMethodId.from(surface, it.name) != null }
         })

@@ -46,6 +46,8 @@ struct LoginFunnelView: View {
     @ObservedObject private var notices = NoticeMessaging.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var showNoticeSettings = false
+    @State private var showSiri = false
+    @State private var siriEnabled = IosAcademicQueries.shared.enabled()
     @State private var notificationError = ""
     @State private var errorOffset: CGFloat = 0
     @State private var appLockReady = false
@@ -195,6 +197,7 @@ struct LoginFunnelView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active && state.step == .agreements { refreshNotificationSettings() }
         }
+        .sheet(isPresented: $showSiri) { SiriConnectionSheet() }
         .sheet(isPresented: $showNoticeSettings, onDismiss: refreshNotificationSettings) {
             NoticeSettingsView(enableOnEntry: true)
         }
@@ -451,6 +454,18 @@ struct LoginFunnelView: View {
                 .disabled(notificationBusy || appLockBusy || notices.awaitingEnable)
                 .accessibilityIdentifier("onboarding_notice_settings")
                 .onAppear { notices.markPromptSeen() }
+
+                setupToggle("Siri 및 단축어", detail: "기기 잠금을 풀면 앱이 잠겨 있어도 Siri와 단축어가 시간표, 학사일정, 할 일을 보여주거나 읽어줄 수 있어요. 연결 기기와 자동화에도 적용돼요.", icon: "sparkles", enabled: siriEnabled) { enabled in
+                    let previous = siriEnabled
+                    siriEnabled = IosAcademicQueries.shared.setEnabled(value: enabled)
+                    if siriEnabled {
+                        AcademicSpotlightIndexer.shared.scheduleReindex()
+                    } else {
+                        AcademicSpotlightIndexer.shared.clear()
+                    }
+                    showSiri = !previous && siriEnabled
+                }
+                .accessibilityIdentifier("onboarding_siri_settings")
             }
             if let error = state.error { Text(error).font(.footnote).foregroundStyle(.red) }
         }

@@ -27,6 +27,7 @@ class KlasNativeBridgeWebContractTest {
             "evaluate",
             "evaluteKLASScript",
             "getAppLockSettings",
+            "getSiriEnabled", "setSiriEnabled", "openSiriGuide",
             "getBoardPath",
             "openBoardList",
             "openBoardView",

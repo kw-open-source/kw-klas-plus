@@ -7,6 +7,7 @@ final class IosAcademicWidgetReloader: AcademicWidgetTimelineReloader {
         WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKind.timetable)
         WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKind.dday)
         WidgetCenter.shared.reloadTimelines(ofKind: AcademicWidgetKind.deadlines)
+        AcademicSpotlightIndexer.shared.scheduleReindex()
     }
 }
 
