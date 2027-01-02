@@ -148,6 +148,15 @@ class WidgetDesignSystemAndNewWidgetsTest {
             }.orEmpty()
             requestedStarts += start
             when (start) {
+                "2026-05-01" -> com.icecream.kwklasplus.core.network.KlasAuthenticatedResult.Success(
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        """[
+                            {"id":"old","title":"종료","started":"202605200000","ended":"202605312359"},
+                            {"id":"e1","title":"연속","started":"202605310000","ended":"202606020000"},
+                            {"id":"e1","title":"기말고사","started":"202606150000","ended":"202606202359","typeNm":"학사일정"}
+                        ]"""
+                    )
+                )
                 "2026-06-01" -> com.icecream.kwklasplus.core.network.KlasAuthenticatedResult.Success(
                     kotlinx.serialization.json.Json.parseToJsonElement(
                         """[{"id":"e1","title":"기말고사","started":"2026-06-15 00:00","ended":"2026-06-20 23:59","typeNm":"학사일정","schdulColor":"#8B3A4E","place":""},{"id":"span","title":"하계 계절수업","started":"2026-06-28 00:00","ended":"2026-07-15 23:59","typeNm":"학사일정","schdulColor":"#8B3A4E","place":""}]"""
@@ -196,10 +205,18 @@ class WidgetDesignSystemAndNewWidgetsTest {
                 "2026-06-01" to "2026-06-30",
                 "2026-07-01" to "2026-07-31",
                 "2026-08-01" to "2026-08-31",
+                "2026-05-01" to "2026-05-31",
             ),
         )
         assertIs<CalendarSyncResult.Success>(result)
-        assertEquals(setOf("2026-06-01", "2026-07-01", "2026-08-01"), requestedStarts.toSet())
-        assertEquals(listOf("e1", "span", "e2"), result.events.map { it.id })
+        assertEquals(setOf("2026-06-01", "2026-07-01", "2026-08-01", "2026-05-01"), requestedStarts.toSet())
+        assertEquals(listOf("연속", "기말고사", "하계 계절수업", "성적 정정"), result.events.map { it.title })
+        val first = AcademicWidgetPolicy.monthBars(result.events, "2026-06", 30, 1).first()
+        assertEquals(1, first.column)
+        assertEquals(2, first.span)
+        assertEquals(false, first.startsInBar)
+        assertEquals(true, first.endsInBar)
+        assertEquals(listOf(0, -1), AcademicWidgetPolicy.calendarMonthOffsets(1))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, -1), AcademicWidgetPolicy.calendarMonthOffsets(6))
     }
 }
