@@ -17,15 +17,35 @@ data class AcademicWidgetSnapshot(
     val calendar: List<CalendarEvent>? = null,
     val calendarFetchedAt: Long = 0,
     val calendarStatus: WidgetSyncStatus = WidgetSyncStatus.READY,
+    val deadlines: List<AcademicWidgetDeadline>? = null,
+    val deadlinesFetchedAt: Long = 0,
+    val deadlinesStatus: WidgetSyncStatus = WidgetSyncStatus.READY,
 )
 
 object AcademicWidgetSnapshotPolicy {
     fun forIdentity(previous: AcademicWidgetSnapshot?, owner: String, term: String): AcademicWidgetSnapshot? = when {
         owner.isBlank() -> null
         previous == null || previous.owner != owner -> AcademicWidgetSnapshot(owner, term)
-        previous.term != term -> previous.copy(term = term, timetable = null, timetableFetchedAt = 0)
+        previous.term != term -> previous.copy(
+            term = term,
+            timetable = null,
+            timetableFetchedAt = 0,
+            deadlines = null,
+            deadlinesFetchedAt = 0,
+            deadlinesStatus = WidgetSyncStatus.READY,
+        )
         else -> previous
     }
+
+    fun applyDeadlines(
+        current: AcademicWidgetSnapshot,
+        items: List<AcademicWidgetDeadline>,
+        now: Long,
+    ): AcademicWidgetSnapshot = current.copy(
+        deadlines = items.distinctBy { it.id }.sortedWith(compareBy({ it.dueEpochMillis }, { it.subjectName }, { it.title })),
+        deadlinesFetchedAt = now,
+        deadlinesStatus = WidgetSyncStatus.READY,
+    )
 
     fun applyCalendar(
         current: AcademicWidgetSnapshot,

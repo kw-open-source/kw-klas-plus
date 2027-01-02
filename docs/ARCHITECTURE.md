@@ -177,7 +177,7 @@ Android NotificationManager/1시간 JobScheduler와 iOS UNUserNotificationCenter
 |---|---|
 | 강의 재생·PIP | Android는 Activity PIP + `MediaSession`/`MediaStyle` 미디어 컨트롤(`LecturePlaybackService`), iOS는 단일 `klasHolder` `WKWebView` 내부 `#LEARN_IFRAME`(`WKFrameInfo`) + HTML5 PIP를 사용합니다. iOS PIP 창의 ±10초 조작은 Android와 같지 않아요. [ADR-001](adr/ADR-001-ios-player-pip.md) |
 | 도서관 QR 위젯 | Android·iOS 모두 정적 아이콘에서 앱의 QR 화면을 엽니다. iOS 위젯에는 개인정보를 공유하지 않아요. [ADR-002](adr/ADR-002-ios-library-qr-widget.md) |
-| 학사 시간표·캘린더 위젯 | Android 구현은 [ADR-004](adr/ADR-004-android-academic-widgets.md)를 따릅니다. iOS WidgetKit 표시·딥링크는 [ADR-005](adr/ADR-005-ios-academic-widgets.md), iOS 17 캘린더 새로고침은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md)를 따릅니다. iOS 캘린더 새로고침은 SESSION 원문을 App Group에 두지 않고 Keychain Access Group의 SESSION·암호화 비밀번호만 확장과 공유합니다. |
+| 학사 시간표·캘린더·남은 할 일·D-Day 위젯 | Android 구현은 [ADR-004](adr/ADR-004-android-academic-widgets.md), iOS WidgetKit 표시·딥링크는 [ADR-005](adr/ADR-005-ios-academic-widgets.md), iOS 17 캘린더 새로고침은 [ADR-006](adr/ADR-006-ios-widget-interactive-refresh.md), 공통 위젯 디자인 시스템·D-Day·남은 할 일·iOS 잠금화면 위젯은 [ADR-021](adr/ADR-021-widget-design-system-and-new-widgets.md)을 따릅니다. 위젯 표시·D-Day 설정 파일에는 인증 비밀을 저장하지 않으며 로그아웃 시 계정 연동 데이터를 정리합니다. |
 | iOS Liquid Glass | iOS 26 이상에서만 시스템 컴포넌트와 플로팅 오버레이에 glass를 적용하고, iOS 16~18과 Android 화면은 유지합니다. [ADR-010](adr/ADR-010-ios-liquid-glass.md) |
 
 Android 앱 잠금이 켜져 있으면 강의 PiP 진입 시 잠금 해제 상태를 즉시 만료한다. 이미 재생 중이던 동일한 플레이어를 확대해 시청하는 동안만 인증 요청을 생략하며 앱의 잠금을 해제하지 않는다. 보호된 화면으로 돌아가거나 위젯·강의 목록·KLAS로 이동할 때는 잠금을 확인한다. 공개 공지·도서관 QR 등 기존 예외는 유지한다. 잠금 화면은 요청한 화면과 같은 태스크에 연다. PiP 중 인증 후 다시 백그라운드로 이동하면 프로세스의 `onPause`에서도 재잠금한다.

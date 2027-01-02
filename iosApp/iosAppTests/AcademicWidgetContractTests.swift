@@ -11,8 +11,11 @@ final class AcademicWidgetContractTests: XCTestCase {
     func testAllowlistAcceptsOnlyWidgetHostAndPath() {
         XCTAssertEqual(AcademicWidgetRouter.tab(from: AcademicWidgetRouter.timetableURL), "timetable")
         XCTAssertEqual(AcademicWidgetRouter.tab(from: AcademicWidgetRouter.calendarURL), "calendar")
+        XCTAssertEqual(AcademicWidgetRouter.tab(from: AcademicWidgetRouter.deadlinesURL), "feed")
+        XCTAssertEqual(AcademicWidgetRouter.tab(from: AcademicWidgetRouter.ddayURL), "calendar")
         XCTAssertEqual(AcademicWidgetRouter.calendarURL.absoluteString, "kwklasplus://widget/calendar")
         XCTAssertNil(AcademicWidgetRouter.tab(from: URL(string: "kwklasplus://widget/timetable?x=1")!))
+        XCTAssertNil(AcademicWidgetRouter.tab(from: URL(string: "kwklasplus://widget/dday?id=1")!))
         XCTAssertNil(AcademicWidgetRouter.tab(from: URL(string: "kwklasplus://widget/calendar#frag")!))
         XCTAssertNil(AcademicWidgetRouter.tab(from: URL(string: "kwklasplus://library-qr")!))
         XCTAssertNil(AcademicWidgetRouter.tab(from: URL(string: "klasplus://widget/calendar")!))

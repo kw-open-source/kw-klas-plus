@@ -26,32 +26,47 @@ struct LibraryQRProvider: TimelineProvider {
 
 struct LibraryQRWidgetView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        ZStack {
-            backgroundColor
-            if let image = UIImage(named: assetName, in: .main, compatibleWith: nil) {
-                if #available(iOS 18.0, *) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .widgetAccentedRenderingMode(.fullColor)
-                        .scaledToFit()
-                } else {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
+        Group {
+            if family == .accessoryCircular {
+                ZStack {
+                    AccessoryWidgetBackground()
+                    VStack(spacing: 2) {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.system(size: 20, weight: .semibold))
+                        Text("출입증")
+                            .font(.system(size: 8.5, weight: .semibold))
+                    }
                 }
             } else {
-                Image(systemName: "qrcode.viewfinder")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(colorScheme == .dark ? .white : .black)
-                    .padding(32)
+                ZStack {
+                    backgroundColor
+                    if let image = UIImage(named: assetName, in: .main, compatibleWith: nil) {
+                        if #available(iOS 18.0, *) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .widgetAccentedRenderingMode(.fullColor)
+                                .scaledToFit()
+                        } else {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                        }
+                    } else {
+                        Image(systemName: "qrcode.viewfinder")
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundStyle(colorScheme == .dark ? .white : .black)
+                            .padding(32)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetURL(URL(string: "kwklasplus://library-qr"))
-        .modifier(LibraryQRWidgetBackground(color: backgroundColor))
+        .modifier(LibraryQRWidgetBackground(color: backgroundColor, isAccessory: family == .accessoryCircular))
     }
 
     private var assetName: String {
@@ -65,11 +80,12 @@ struct LibraryQRWidgetView: View {
 
 private struct LibraryQRWidgetBackground: ViewModifier {
     let color: Color
+    let isAccessory: Bool
 
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) {
-                color
+                isAccessory ? Color.clear : color
             }
         } else {
             content
@@ -83,8 +99,8 @@ struct LibraryQRWidget: Widget {
             LibraryQRWidgetView()
         }
         .configurationDisplayName("도서관 출입증")
-        .description("중앙도서관 출입증 QR 코드를 홈 화면에서 빠르게 열 수 있어요.")
-        .supportedFamilies([.systemSmall])
+        .description("중앙도서관 출입증 QR 코드를 홈 화면과 잠금화면에서 빠르게 열 수 있어요.")
+        .supportedFamilies([.systemSmall, .accessoryCircular])
         .contentMarginsDisabled()
     }
 }

@@ -1,6 +1,15 @@
 <resources>
-    <color name="academic_widget_background">#111214</color>
-    <color name="academic_widget_text">#F7F7F8</color>
-    <color name="academic_widget_secondary">#ADAEB5</color>
-    <color name="widget_day_accent">#FF858C</color>
+    <color name="academic_widget_background">#141214</color>
+    <color name="academic_widget_text">#F7F5F6</color>
+    <color name="academic_widget_secondary">#AEA6AA</color>
+    <color name="widget_brand_primary">#FFB2BA</color>
+    <color name="widget_brand_on_primary">#561D27</color>
+    <color name="widget_brand_tint">#3E2329</color>
+    <color name="widget_subtle_surface">#231E21</color>
+    <color name="widget_divider">#302A2D</color>
+    <color name="widget_day_accent">#FFB2BA</color>
+    <color name="widget_badge_critical_fill">#4A1A22</color>
+    <color name="widget_badge_urgent_fill">#4A1D22</color>
+    <color name="widget_badge_soon_fill">#3F2914</color>
+    <color name="widget_badge_relaxed_fill">#16382C</color>
 </resources>

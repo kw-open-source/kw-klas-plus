@@ -65,8 +65,16 @@ class TimetableExpandedWidget : AcademicWidgetProvider(AcademicWidgetSpec(Academ
 class CalendarWidget : AcademicWidgetProvider(AcademicWidgetSpec(AcademicWidgetKind.CALENDAR, AcademicWidgetVariant.COMPACT))
 class CalendarExpandedWidget : AcademicWidgetProvider(AcademicWidgetSpec(AcademicWidgetKind.CALENDAR, AcademicWidgetVariant.EXPANDED))
 
-internal data class WidgetRow(val title: String, val detail: String, val relative: String = "",
-    val progress: Int = -1, val colorKey: String = title, val color: TimetableColor? = null)
+internal data class WidgetRow(
+    val title: String,
+    val detail: String,
+    val relative: String = "",
+    val progress: Int = -1,
+    val colorKey: String = title,
+    val color: TimetableColor? = null,
+    val eventColorHex: String = "",
+    val eventKind: String = "",
+)
 internal data class WidgetPresentation(
     val title: String, val summary: String, val status: String, val empty: String,
     val rows: List<WidgetRow>, val snapshot: AcademicWidgetSnapshot?, val ready: Boolean,
@@ -96,7 +104,7 @@ object AcademicWidgets {
     private fun ids(context: Context, spec: AcademicWidgetSpec) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, provider(spec)))
     fun hasCalendar(context: Context) = specs.any { it.kind == AcademicWidgetKind.CALENDAR && ids(context, it).isNotEmpty() }
-    fun hasAny(context: Context) = specs.any { ids(context, it).isNotEmpty() }
+    fun hasAny(context: Context) = specs.any { ids(context, it).isNotEmpty() } || DdayWidgets.hasAny(context) || DeadlineWidgets.hasAny(context)
 
     fun renderAll(context: Context, compactOnly: Boolean = false) {
         val manager = AppWidgetManager.getInstance(context)
@@ -106,13 +114,17 @@ object AcademicWidgets {
                 runCatching { render(context, manager, id, spec) }
             }
         }
+        if (!compactOnly) {
+            runCatching { DdayWidgets.renderAll(context) }
+            runCatching { DeadlineWidgets.renderAll(context) }
+        }
     }
 
     internal fun presentation(context: Context, kind: AcademicWidgetKind): WidgetPresentation {
         val today = LocalDate.now()
         val snapshot = context.appDependencies.academicWidgets.snapshot()
         val calendar = kind == AcademicWidgetKind.CALENDAR
-        val title = if (calendar) "${today.monthValue}월" else "시간표"
+        val title = if (calendar) "${today.year}년 ${today.monthValue}월" else "시간표"
         val setupIncomplete = LoginFunnelStatus.blocksHome(context.appPreferences.getString(LoginFunnelStatus.KEY, null))
         val signedOut = context.appPreferences.getString(AppPrefs.KW_ID, "").isNullOrBlank()
         val loading = calendar && context.appDependencies.academicWidgets.calendarLoading
@@ -158,11 +170,45 @@ object AcademicWidgets {
             delayed -> "갱신 지연"
             else -> ""
         }
-        return WidgetPresentation(title, "오늘은 ${agenda.todayCount}개의\n일정이 있어요.",
-            "$status ${fetched} 업데이트".trim(), "일정 없음", agenda.events.map {
-                WidgetRow(it.title, if (it.start.substring(11) == "00:00" && it.end.substring(11) == "23:59")
-                    "종일" else it.start.substring(11))
-            }, snapshot, true, agenda.date, agenda.todayCount == 0)
+        return WidgetPresentation(
+            title,
+            "오늘은 ${agenda.todayCount}개의\n일정이 있어요.",
+            "$status ${fetched} 업데이트".trim(),
+            "일정 없음",
+            agenda.events.map { event ->
+                WidgetRow(
+                    title = event.title,
+                    detail = formatEventSubtitle(event),
+                    colorKey = event.id,
+                    eventColorHex = event.color,
+                    eventKind = event.kind,
+                )
+            },
+            snapshot,
+            true,
+            agenda.date,
+            agenda.todayCount == 0,
+        )
+    }
+
+    private fun formatEventSubtitle(event: CalendarEvent): String {
+        val startDate = event.start.take(10)
+        val endDate = event.end.take(10)
+        val startTime = event.start.drop(11).take(5)
+        val endTime = event.end.drop(11).take(5)
+        val timePart = when {
+            startDate != endDate -> "${shortDate(startDate)} – ${shortDate(endDate)}"
+            startTime == "00:00" && endTime == "23:59" -> "종일"
+            endTime.isNotBlank() && endTime != startTime -> "$startTime – $endTime"
+            else -> startTime.ifBlank { "종일" }
+        }
+        return listOf(timePart, event.kind.trim()).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    private fun shortDate(yyyyMmDd: String): String {
+        val parts = yyyyMmDd.split('-')
+        if (parts.size < 3) return yyyyMmDd
+        return "${parts[1].toIntOrNull() ?: parts[1]}.${parts[2].toIntOrNull() ?: parts[2]}"
     }
 
     private fun time(value: String) = value.split(':').joinToString(":") { it.padStart(2, '0') }
@@ -197,7 +243,10 @@ object AcademicWidgets {
         views.setPendingIntentTemplate(R.id.academic_widget_list, open)
         views.setTextViewText(R.id.academic_widget_title, data.title)
         views.setTextViewText(R.id.academic_widget_summary, data.summary)
-        views.setTextViewText(R.id.academic_widget_status, data.status)
+        val isTimetableTerm = kind == AcademicWidgetKind.TIMETABLE && data.ready && data.status.isNotBlank()
+        views.setViewVisibility(R.id.academic_widget_term_badge, if (isTimetableTerm) View.VISIBLE else View.GONE)
+        if (isTimetableTerm) views.setTextViewText(R.id.academic_widget_term_badge, data.status)
+        views.setTextViewText(R.id.academic_widget_status, if (isTimetableTerm) "" else data.status)
         views.setViewVisibility(R.id.academic_widget_refresh, if (kind == AcademicWidgetKind.CALENDAR) View.VISIBLE else View.GONE)
         if (kind == AcademicWidgetKind.CALENDAR)
             views.setOnClickPendingIntent(R.id.academic_widget_refresh, refreshCalendar(context, id, spec))
@@ -207,9 +256,9 @@ object AcademicWidgets {
         views.setViewVisibility(R.id.academic_widget_grid, if (full) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.academic_widget_summary,
             if (layout == AcademicWidgetLayout.SUMMARY && data.ready) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.academic_widget_status, if (height >= 100) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.academic_widget_status, if (!isTimetableTerm && height >= 100) View.VISIBLE else View.GONE)
         views.setTextViewTextSize(R.id.academic_widget_title, android.util.TypedValue.COMPLEX_UNIT_SP,
-            if (layout == AcademicWidgetLayout.COMPACT) 11f else 16f)
+            if (layout == AcademicWidgetLayout.COMPACT) 11f else 17f)
         views.setViewVisibility(R.id.academic_widget_list, View.GONE)
         views.setViewVisibility(R.id.academic_widget_empty, View.VISIBLE)
         val weekends = full && kind == AcademicWidgetKind.TIMETABLE &&
@@ -226,10 +275,10 @@ object AcademicWidgets {
             })
         }
         if (full) {
-            val dark = android.content.res.Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-            val metrics = android.content.res.Resources.getSystem().displayMetrics
-            val gridWidth = (width - 32).coerceAtLeast(1)
-            val gridHeight = (height - 80 - if (weekends) 88 else 0).coerceAtLeast(1)
+            val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val metrics = context.resources.displayMetrics
+            val gridWidth = (width - 28).coerceAtLeast(1)
+            val gridHeight = (height - 60 - if (weekends) 72 else 0).coerceAtLeast(1)
             val resolution = WidgetBitmapResolution.calculate(gridWidth, gridHeight, metrics.density, metrics.widthPixels, metrics.heightPixels, 1)
             views.setImageViewBitmap(R.id.academic_widget_grid,
                 WidgetBitmapCache.get(kind, data.snapshot!!, gridWidth, gridHeight, dark, resolution, metrics.widthPixels * metrics.heightPixels * 4))
@@ -288,11 +337,19 @@ object AcademicWidgets {
             }
             return views
         }
-        views.setViewVisibility(R.id.widget_date_header, if (calendar) View.VISIBLE else View.GONE)
-        views.setViewVisibility(R.id.widget_date_rail, if (calendar) View.GONE else View.VISIBLE)
-        views.setTextViewText(R.id.widget_date_header, today.format(DateTimeFormatter.ofPattern("M월 d일 EEEE", java.util.Locale.KOREAN)))
+        val compactWidth = width < 200
+        views.setViewVisibility(R.id.widget_header_row, if (calendar || compactWidth) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_date_rail, if (calendar || compactWidth) View.GONE else View.VISIBLE)
+        val headerPattern = if (compactWidth) "M/d (E)" else "M월 d일 EEEE"
+        views.setTextViewText(R.id.widget_date_header, today.format(DateTimeFormatter.ofPattern(headerPattern, java.util.Locale.KOREAN)))
         views.setTextViewText(R.id.widget_weekday, today.format(DateTimeFormatter.ofPattern("EEEE", java.util.Locale.KOREAN)))
         views.setTextViewText(R.id.widget_day, today.dayOfMonth.toString())
+        val showTodayCount = calendar && data.ready && !data.todayEmpty && data.rows.isNotEmpty()
+        views.setViewVisibility(R.id.widget_date_count, if (showTodayCount) View.VISIBLE else View.GONE)
+        if (showTodayCount) views.setTextViewText(R.id.widget_date_count, data.rows.size.toString())
+        val showClassCount = !calendar && data.ready && data.rows.isNotEmpty()
+        views.setViewVisibility(R.id.widget_class_count, if (showClassCount) View.VISIBLE else View.GONE)
+        if (showClassCount) views.setTextViewText(R.id.widget_class_count, "수업 ${data.rows.size}개")
         views.setTextViewText(R.id.academic_widget_empty, data.empty)
         val later = calendar && data.ready && data.todayEmpty && data.rows.isNotEmpty()
         views.setViewVisibility(R.id.widget_today_empty, if (later) View.VISIBLE else View.GONE)
@@ -300,7 +357,7 @@ object AcademicWidgets {
         if (later) views.setTextViewText(R.id.widget_next_date, LocalDate.parse(data.agendaDate)
             .format(DateTimeFormatter.ofPattern("M월 d일 EEEE", java.util.Locale.KOREAN)))
         views.setTextViewText(R.id.academic_widget_status, data.status)
-        views.setViewVisibility(R.id.academic_widget_status, if (calendar && height >= 180) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.academic_widget_status, if (calendar && !compactWidth && height >= 150) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.academic_widget_refresh, if (calendar) View.VISIBLE else View.GONE)
         if (calendar) views.setOnClickPendingIntent(R.id.academic_widget_refresh,
             refreshCalendar(context, id, AcademicWidgetSpec(kind, AcademicWidgetVariant.COMPACT)))
@@ -312,13 +369,9 @@ object AcademicWidgets {
             this.data = android.net.Uri.parse("klas-widget://list/${kind.name}/$id/$width/$height")
         })
         views.setEmptyView(R.id.academic_widget_list, R.id.academic_widget_empty)
-        if (width < 170) {
-            views.setViewPadding(R.id.academic_widget_root, dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
-            views.setTextViewTextSize(R.id.widget_date_header, android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-            if (!calendar) {
-                views.setViewVisibility(R.id.widget_date_rail, View.GONE)
-                views.setViewVisibility(R.id.widget_date_header, View.VISIBLE)
-            }
+        if (compactWidth) {
+            views.setViewPadding(R.id.academic_widget_root, dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14))
+            views.setTextViewTextSize(R.id.widget_date_header, android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         }
         if (height < 100) views.setViewPadding(R.id.academic_widget_root, dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
         if (height < 100 && later) {
@@ -361,7 +414,7 @@ class AcademicWidgetListService : RemoteViewsService() {
                         setOnClickFillInIntent(R.id.academic_widget_row, Intent())
                     }
                 }
-                val dark = android.content.res.Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
                 val color = row.color?.let { WidgetColors.text(it, dark) } ?: WidgetColors.text(row.colorKey, dark)
                 RemoteViews(packageName, if (kind == AcademicWidgetKind.CALENDAR) R.layout.academic_widget_calendar_row
                     else rowLayout(row)).apply {
@@ -375,7 +428,20 @@ class AcademicWidgetListService : RemoteViewsService() {
                             setTextViewTextSize(R.id.academic_widget_row_title, android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
                             setTextViewTextSize(R.id.academic_widget_row_detail, android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
                         }
+                        val barColor = android.graphics.Color.argb(
+                            165,
+                            android.graphics.Color.red(color),
+                            android.graphics.Color.green(color),
+                            android.graphics.Color.blue(color),
+                        )
+                        setInt(R.id.widget_row_bar, "setColorFilter", barColor)
                         setTextColor(R.id.academic_widget_row_title, color)
+                        setTextColor(R.id.academic_widget_row_detail, android.graphics.Color.argb(
+                            215,
+                            android.graphics.Color.red(color),
+                            android.graphics.Color.green(color),
+                            android.graphics.Color.blue(color),
+                        ))
                         setTextColor(R.id.widget_row_relative, color)
                         setTextViewText(R.id.widget_row_relative, row.relative)
                         if (intent.getIntExtra("width", 140) < 250 && row.relative.endsWith("남음"))
@@ -383,7 +449,11 @@ class AcademicWidgetListService : RemoteViewsService() {
                         setViewVisibility(R.id.widget_row_relative, if (intent.getIntExtra("width", 140) >= 250) View.VISIBLE else View.GONE)
                         setViewVisibility(R.id.widget_row_progress, if (row.progress >= 0) View.VISIBLE else View.GONE)
                         setProgressBar(R.id.widget_row_progress, 100, row.progress.coerceAtLeast(0), false)
-                    } else setInt(R.id.widget_calendar_bar, "setBackgroundColor", color)
+                    } else {
+                        val tone = WidgetDesignSystem.resolveEventTone(row.eventColorHex, row.colorKey, row.eventKind)
+                        val accent = android.graphics.Color.parseColor(if (dark) tone.dark.accent else tone.light.accent)
+                        setInt(R.id.widget_calendar_bar, "setColorFilter", accent)
+                    }
                     setOnClickFillInIntent(R.id.academic_widget_row, Intent())
                 }
             }

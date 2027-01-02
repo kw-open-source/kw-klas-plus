@@ -50,8 +50,17 @@ data class SubjectDeadlines(
 )
 
 sealed interface DeadlinesResult {
-    data class Success(val subjects: List<SubjectDeadlines>, val reminders: List<ReminderDeadline>? = null, val startedAt: Long = 0, val fetchedAt: Long = 0) : DeadlinesResult
-    data class PartialSuccess(val subjects: List<SubjectDeadlines>) : DeadlinesResult
+    data class Success(
+        val subjects: List<SubjectDeadlines>,
+        val reminders: List<ReminderDeadline>? = null,
+        val startedAt: Long = 0,
+        val fetchedAt: Long = 0,
+        val widgetDeadlines: List<AcademicWidgetDeadline> = emptyList(),
+    ) : DeadlinesResult
+    data class PartialSuccess(
+        val subjects: List<SubjectDeadlines>,
+        val widgetDeadlines: List<AcademicWidgetDeadline> = emptyList(),
+    ) : DeadlinesResult
     data object SessionExpired : DeadlinesResult
     data object Timeout : DeadlinesResult
     data object NetworkFailure : DeadlinesResult
@@ -110,13 +119,25 @@ class DeadlineRepository(
                 successCount = successes.size,
                 failureCount = results.size - successes.size,
             )
-            if (partial) DeadlinesResult.PartialSuccess(successes.map { it.deadlines })
+            if (partial) DeadlinesResult.PartialSuccess(
+                subjects = successes.map { it.deadlines },
+                widgetDeadlines = successes.flatMap { it.widgetDeadlines }.distinctBy { it.id },
+            )
             else failure.toPublicResult()
         } else if (successes.any { it.skippedItems }) {
-            DeadlinesResult.PartialSuccess(successes.map { it.deadlines })
+            DeadlinesResult.PartialSuccess(
+                subjects = successes.map { it.deadlines },
+                widgetDeadlines = successes.flatMap { it.widgetDeadlines }.distinctBy { it.id },
+            )
         } else {
             val reminders = if (successes.all { it.reminders != null }) successes.flatMap { it.reminders.orEmpty() } else null
-            DeadlinesResult.Success(successes.map { it.deadlines }, reminders?.takeIf { it.map(ReminderDeadline::key).distinct().size == it.size }, startedAt, clock.nowEpochMillis())
+            DeadlinesResult.Success(
+                subjects = successes.map { it.deadlines },
+                reminders = reminders?.takeIf { it.map(ReminderDeadline::key).distinct().size == it.size },
+                startedAt = startedAt,
+                fetchedAt = clock.nowEpochMillis(),
+                widgetDeadlines = successes.flatMap { it.widgetDeadlines }.distinctBy { it.id },
+            )
         }
     }
 
@@ -160,6 +181,9 @@ class DeadlineRepository(
         val onlineItems = parseItems(AuthenticatedKlasEndpoint.ONLINE_LECTURE_DEADLINES, online.body, ::parseOnlineLectures)
         val tasksItems = parseItems(AuthenticatedKlasEndpoint.TASK_DEADLINES, tasks.body, ::parseAssignments)
         val teamTasksItems = parseItems(AuthenticatedKlasEndpoint.TEAM_TASK_DEADLINES, teamTasks.body, ::parseAssignments)
+        val widgetDeadlines = parseWidgetDeadlines(yearSemester, subject, "onlineLecture", online.body) +
+            parseWidgetDeadlines(yearSemester, subject, "task", tasks.body) +
+            parseWidgetDeadlines(yearSemester, subject, "teamTask", teamTasks.body)
         val projections = listOf(
             DeadlineNotificationProjection.parse(yearSemester, subject.id, subject.name, "onlineLecture", online.body),
             DeadlineNotificationProjection.parse(yearSemester, subject.id, subject.name, "task", tasks.body),
@@ -169,6 +193,7 @@ class DeadlineRepository(
             SubjectDeadlines(subject.name, subject.id, onlineItems.items, tasksItems.items, teamTasksItems.items),
             if (projections.all { it.isComplete }) projections.flatMap { it.items } else null,
             skippedItems = onlineItems.skippedItems || tasksItems.skippedItems || teamTasksItems.skippedItems,
+            widgetDeadlines = widgetDeadlines,
         )
     }
 
@@ -254,6 +279,56 @@ class DeadlineRepository(
         deadlineItem(row.string("startdate")?.trim().orEmpty(), endDate, end)
     }
 
+    private fun parseWidgetDeadlines(
+        yearSemester: String,
+        subject: AcademicSubject,
+        kind: String,
+        rows: JsonArray,
+    ): List<AcademicWidgetDeadline> = rows.mapNotNull { element ->
+        val row = element as? JsonObject ?: return@mapNotNull null
+        val isOnline = kind == "onlineLecture"
+        if (isOnline) {
+            if (row.string("evltnSe") != "lesson") return@mapNotNull null
+            val progress = row.deadlineLectureProgress() ?: return@mapNotNull null
+            if (progress >= 100.0) return@mapNotNull null
+        } else {
+            if (row.string("submityn") == "Y") return@mapNotNull null
+        }
+        val endRaw = row.string(if (isOnline) "endDate" else "expiredate")?.trim().orEmpty()
+        val endEpoch = parseDate(
+            if (isOnline) onlineLectureEndParser else assignmentEndParser,
+            endRaw,
+            defaultSecond = if (isOnline) "59" else "00",
+        ) ?: return@mapNotNull null
+        if (endEpoch <= clock.nowEpochMillis()) return@mapNotNull null
+        val startRaw = row.string(if (isOnline) "startDate" else "startdate")?.trim().orEmpty()
+        val startEpoch = if (startRaw.isNotEmpty()) {
+            parseDate(
+                if (isOnline) onlineLectureEndParser else assignmentEndParser,
+                startRaw,
+                defaultSecond = "00",
+            )
+        } else null
+        val title = listOf("title", "sbjt", "taskTitle", "prjctTitle", "lessonTitle", "cntntsNm")
+            .firstNotNullOfOrNull { row.string(it)?.trim()?.takeIf(String::isNotBlank) }
+            ?: DeadlineWidgetPolicy.kindLabel(kind)
+        val nativeId = when (kind) {
+            "onlineLecture" -> row.string("lesson")?.let { l -> row.string("oid")?.let { o -> "$l/$o" } }
+            "task" -> row.string("taskNo")
+            "teamTask" -> row.string("prjctNo")
+            else -> null
+        }?.takeIf { it.isNotBlank() } ?: "${title.hashCode()}:$endEpoch"
+        AcademicWidgetDeadline(
+            id = "$yearSemester/${subject.id}/$kind/$nativeId",
+            subjectId = subject.id,
+            subjectName = subject.name.trim(),
+            title = title.take(120),
+            kind = kind,
+            startEpochMillis = startEpoch,
+            dueEpochMillis = endEpoch,
+        )
+    }
+
     private fun parseDate(parser: DeadlineDateParser, value: String, defaultSecond: String): Long? {
         if (value.isEmpty()) return null
         val normalized = normalizeDeadlineDate(value, defaultSecond)
@@ -289,6 +364,7 @@ class DeadlineRepository(
             val deadlines: SubjectDeadlines,
             val reminders: List<ReminderDeadline>?,
             val skippedItems: Boolean,
+            val widgetDeadlines: List<AcademicWidgetDeadline> = emptyList(),
         ) : SubjectDeadlineResult
         data object SessionExpired : SubjectDeadlineResult
         data object Timeout : SubjectDeadlineResult

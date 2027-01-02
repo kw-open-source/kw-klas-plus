@@ -51,9 +51,29 @@ object WidgetDisplayRefresh {
         val pending = PendingIntent.getBroadcast(context, 7204, Intent(context, WidgetDisplayReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarms.cancel(pending)
-        if (!active(context)) return
-        // 비정확·비기상 알람은 프로세스 종료 후의 복구용이며 화면이 켜진 동안 TIME_TICK으로 보완한다.
-        val delay = 60_000 - System.currentTimeMillis() % 60_000
+        if (active(context)) {
+            // 비정확·비기상 알람은 프로세스 종료 후의 복구용이며 화면이 켜진 동안 TIME_TICK으로 보완한다.
+            val delay = 60_000 - System.currentTimeMillis() % 60_000
+            alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + delay, pending)
+        }
+        scheduleDeadlineTransition(context, alarms)
+    }
+
+    private fun scheduleDeadlineTransition(context: Context, alarms: AlarmManager) {
+        val pending = PendingIntent.getBroadcast(
+            context,
+            7205,
+            Intent(context, WidgetDisplayReceiver::class.java).putExtra("deadlines", true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarms.cancel(pending)
+        if (!DeadlineWidgets.hasAny(context)) return
+        val now = System.currentTimeMillis()
+        val deadlines = context.appDependencies.academicWidgets.snapshot()?.deadlines.orEmpty()
+        val nextAt = deadlines.flatMap { item ->
+            listOf(item.dueEpochMillis - 86_400_000L, item.dueEpochMillis + 1_000L)
+        }.filter { it > now }.minOrNull() ?: return
+        val delay = (nextAt - now).coerceIn(1_000L, 48 * 3_600_000L)
         alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + delay, pending)
     }
 
@@ -69,5 +89,12 @@ object WidgetDisplayRefresh {
 }
 
 class WidgetDisplayReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = WidgetDisplayRefresh.tick(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getBooleanExtra("deadlines", false)) {
+            DeadlineWidgets.renderAll(context)
+            WidgetDisplayRefresh.schedule(context)
+        } else {
+            WidgetDisplayRefresh.tick(context)
+        }
+    }
 }

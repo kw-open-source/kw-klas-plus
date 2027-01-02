@@ -193,13 +193,13 @@ class IosAcademicWidgetSessionContractTest {
     }
 
     @Test
-    fun calendarSyncDiscardsNeedsLoginAfterForeignRevisionBump() = runSuspendTest {
+    fun calendarSyncDiscardsNeedsLoginAfterForeignRevisionBump() = kotlinx.coroutines.runBlocking {
         NSFileManager.defaultManager.createDirectoryAtPath(tmp, true, null, null)
         var fetchCalls = 0
         val widgets = widgets(
             fetch = {
                 fetchCalls += 1
-                if (fetchCalls == 1) KlasAuthenticatedResult.Success(JsonArray(emptyList()))
+                if (fetchCalls <= 2) KlasAuthenticatedResult.Success(JsonArray(emptyList()))
                 else {
                     flags.bumpRevision()
                     KlasAuthenticatedResult.SessionExpired
@@ -210,11 +210,11 @@ class IosAcademicWidgetSessionContractTest {
         assertEquals(WidgetSyncStatus.READY, widgets.snapshot()?.calendarStatus)
         assertFalse(widgets.syncCalendar("test"))
         assertEquals(WidgetSyncStatus.READY, widgets.snapshot()?.calendarStatus)
-        assertEquals(2, fetchCalls)
+        assertEquals(3, fetchCalls)
     }
 
     @Test
-    fun calendarSyncDiscardsResultWhenOwnerChanges() = runSuspendTest {
+    fun calendarSyncDiscardsResultWhenOwnerChanges() = kotlinx.coroutines.runBlocking {
         NSFileManager.defaultManager.createDirectoryAtPath(tmp, true, null, null)
         var account = "2020123456"
         val widgets = widgets(
@@ -255,7 +255,7 @@ class IosAcademicWidgetSessionContractTest {
         finishFetch.complete(Unit)
         first.await()
         second.await()
-        assertEquals(1, fetches)
+        assertEquals(2, fetches)
     }
 
     private fun widgets(
@@ -299,6 +299,7 @@ class IosAcademicWidgetSessionContractTest {
             session = session,
             reloader = {},
             flags = flags,
+            syncMonthsCount = 1,
         )
     }
 }

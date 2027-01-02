@@ -22,8 +22,12 @@ object AcademicWidgetScheduler {
         scheduler.cancel(REFRESH_JOB)
     }
 
+    private fun canScheduleCalendar(context: Context): Boolean =
+        (AcademicWidgets.hasCalendar(context) || DdayWidgets.hasAny(context)) &&
+            context.appDependencies.academicWidgets.canScheduleCalendar()
+
     fun requestCalendar(context: Context, replacePending: Boolean = false) {
-        if (!AcademicWidgets.hasCalendar(context) || !context.appDependencies.academicWidgets.canScheduleCalendar()) return
+        if (!canScheduleCalendar(context)) return
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (replacePending || scheduler.getPendingJob(REFRESH_JOB) == null) {
             scheduler.schedule(JobInfo.Builder(REFRESH_JOB, ComponentName(context, AcademicWidgetJobService::class.java))
@@ -36,7 +40,7 @@ object AcademicWidgetScheduler {
         WidgetDisplayRefresh.schedule(context)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         val component = ComponentName(context, AcademicWidgetJobService::class.java)
-        if (AcademicWidgets.hasCalendar(context) && context.appDependencies.academicWidgets.canScheduleCalendar()) {
+        if (canScheduleCalendar(context)) {
             if (scheduler.getPendingJob(CALENDAR_JOB) == null) {
                 scheduler.schedule(JobInfo.Builder(CALENDAR_JOB, component)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

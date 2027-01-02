@@ -20,6 +20,7 @@ internal fun canScheduleCalendarJob(initialized: Boolean, status: WidgetSyncStat
 class AcademicWidgetRuntime(private val context: Context) {
     private val preferences = context.accountPreferences
     private val persistence = AcademicWidgetSnapshotPersistence(AndroidAcademicWidgetSnapshotStore(context))
+    val ddayStore = AndroidDdayWidgetStore(context)
     private val syncMutex = Mutex()
     private val immediateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val initialized = CompletableDeferred<Unit>()
@@ -32,6 +33,8 @@ class AcademicWidgetRuntime(private val context: Context) {
         private set
     @Volatile private var generation = 0L
     @Volatile private var snapshotCache: AcademicWidgetSnapshot? = null
+    private var lastMultiMonthSyncOwner: String = ""
+    private var lastMultiMonthSyncMonth: YearMonth? = null
     private var identity = identity()
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == AppPrefs.KW_ID || key == AppPrefs.YEAR_HAKGI) {
@@ -75,15 +78,22 @@ class AcademicWidgetRuntime(private val context: Context) {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) return
         val next = identity()
         var changed = next != identity
-        if (next != identity) { generation++; identity = next }
+        if (next != identity) {
+            generation++
+            identity = next
+            lastMultiMonthSyncOwner = ""
+            lastMultiMonthSyncMonth = null
+        }
         val old = snapshotCache
         val updated = AcademicWidgetSnapshotPolicy.forIdentity(old, next.first, next.second)
         if (updated == null) {
             snapshotCache = null
             persistence.clear()
+            ddayStore.clearAccountBound("")
             WidgetBitmapCache.clear()
             changed = changed || old != null
         } else if (old != updated) {
+            ddayStore.clearAccountBound(next.first)
             persist(updated)
             changed = true
         }
@@ -107,6 +117,28 @@ class AcademicWidgetRuntime(private val context: Context) {
         val saved = persist(old.copy(timetable = sorted, timetableFetchedAt = System.currentTimeMillis()))
         if (saved && old.timetable != sorted) render()
     }
+
+    suspend fun recordDeadlines(term: String, deadlines: List<AcademicWidgetDeadline>) = withContext(Dispatchers.Main.immediate) {
+        if (setupIncomplete()) return@withContext
+        initialized.await()
+        refreshIdentity()
+        if (identity.first.isBlank() || identity.second != term) return@withContext
+        val old = snapshot() ?: AcademicWidgetSnapshot(identity.first, term)
+        val updated = AcademicWidgetSnapshotPolicy.applyDeadlines(old, deadlines, System.currentTimeMillis())
+        val saved = persist(updated)
+        if (saved) {
+            render()
+            WidgetDisplayRefresh.schedule(context)
+        }
+    }
+
+    internal fun needsMultiMonthCalendarSync(nowMonth: YearMonth = YearMonth.now()): Boolean {
+        val owner = identity().first
+        if (owner.isBlank()) return false
+        return lastMultiMonthSyncOwner != owner || lastMultiMonthSyncMonth != nowMonth
+    }
+
+    fun currentOwnerHash(): String = identity().first
 
     fun foreground() {
         if (com.icecream.kwklasplus.core.demo.DemoSession.active) { render(); return }
@@ -153,12 +185,12 @@ class AcademicWidgetRuntime(private val context: Context) {
         }
     }
 
-    suspend fun syncCalendar(foregroundRefresh: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun syncCalendar(force: Boolean = false, foregroundRefresh: Boolean = false): Boolean = withContext(Dispatchers.Main.immediate) {
         if (setupIncomplete()) return@withContext false
         initialized.await()
         syncMutex.withLock {
             if (setupIncomplete()) return@withLock false
-            if (!AcademicWidgets.hasCalendar(context)) return@withLock false
+            if (!force && !AcademicWidgets.hasCalendar(context) && !DdayWidgets.hasAny(context)) return@withLock false
             refreshIdentity()
             if (!foregroundRefresh && !canScheduleCalendar()) return@withLock false
             val key = identity
@@ -170,14 +202,22 @@ class AcademicWidgetRuntime(private val context: Context) {
             render()
             try {
                 val credential = dependencies.credentialStore.load()
-                val result = dependencies.calendarSync.sync(
-                    credential, dependencies.secureStore.read(SecureKey.SESSION_TOKEN),
-                    KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(context)),
-                    month.atDay(1).toString(), month.atEndOfMonth().toString(),
-                )
+                val token = dependencies.secureStore.read(SecureKey.SESSION_TOKEN)
+                val ua = KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(context))
+                val needsMultiMonth = force || DdayWidgets.hasAny(context)
+                val monthsCount = if (needsMultiMonth) 6 else 1
+                val monthRanges = AcademicWidgetPolicy.calendarMonthOffsets(monthsCount).map { offset ->
+                    val ym = month.plusMonths(offset.toLong())
+                    ym.atDay(1).toString() to ym.atEndOfMonth().toString()
+                }
+                val result = dependencies.calendarSync.syncMonths(credential, token, ua, monthRanges)
                 if (setupIncomplete() || version != generation || key != identity() || month != YearMonth.now()) return@withLock false
                 when (result) {
                     is CalendarSyncResult.Success -> {
+                        if (needsMultiMonth) {
+                            lastMultiMonthSyncOwner = key.first
+                            lastMultiMonthSyncMonth = month
+                        }
                         val old = snapshot() ?: AcademicWidgetSnapshot(key.first, key.second)
                         val saved = persist(old.copy(month = month.toString(), calendar = result.events,
                             calendarFetchedAt = System.currentTimeMillis(), calendarStatus = WidgetSyncStatus.READY))
@@ -218,7 +258,10 @@ class AcademicWidgetRuntime(private val context: Context) {
         initialized.await()
         generation++
         snapshotCache = null
+        lastMultiMonthSyncOwner = ""
+        lastMultiMonthSyncMonth = null
         persistence.clear()
+        ddayStore.clearAccountBound("")
         WidgetBitmapCache.clear()
         render()
     }

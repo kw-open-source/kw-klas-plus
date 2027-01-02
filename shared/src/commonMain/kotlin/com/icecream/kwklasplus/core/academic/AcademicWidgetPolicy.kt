@@ -1,9 +1,20 @@
 package com.icecream.kwklasplus.core.academic
 
 data class CalendarAgenda(val date: String, val todayCount: Int, val events: List<CalendarEvent>)
-data class CalendarBar(val event: CalendarEvent, val week: Int, val column: Int, val span: Int, val lane: Int)
+data class CalendarBar(
+    val event: CalendarEvent,
+    val week: Int,
+    val column: Int,
+    val span: Int,
+    val lane: Int,
+    val startsInBar: Boolean = true,
+    val endsInBar: Boolean = true,
+)
 
 object AcademicWidgetPolicy {
+    fun calendarMonthOffsets(monthsCount: Int): List<Int> =
+        (0 until monthsCount.coerceAtLeast(1)).toList() + (-1)
+
     fun weekdays(entries: List<TimetableEntry>) = entries.filter { it.day in 0..4 }
 
     fun weekends(entries: List<TimetableEntry>) = entries.filter { it.day in 5..6 }
@@ -38,8 +49,10 @@ object AcademicWidgetPolicy {
         events.filter { it.start.take(10) <= last && it.end.take(10) >= first }
             .sortedWith(compareBy<CalendarEvent>({ it.start }, { it.end }, { it.id }))
             .forEach { event ->
-                val from = maxOf(first, event.start.take(10)).takeLast(2).toInt() - 1 + sundayOffset
-                val to = minOf(last, event.end.take(10)).takeLast(2).toInt() - 1 + sundayOffset
+                val rawStart = event.start.take(10)
+                val rawEnd = event.end.take(10)
+                val from = maxOf(first, rawStart).takeLast(2).toInt() - 1 + sundayOffset
+                val to = minOf(last, rawEnd).takeLast(2).toInt() - 1 + sundayOffset
                 for (week in from / 7..to / 7) {
                     val column = maxOf(from, week * 7) % 7
                     val endColumn = minOf(to, week * 7 + 6) % 7
@@ -47,7 +60,9 @@ object AcademicWidgetPolicy {
                     var lane = 0
                     while ((occupied[week to lane] ?: 0) and mask != 0) lane++
                     occupied[week to lane] = (occupied[week to lane] ?: 0) or mask
-                    bars += CalendarBar(event, week, column, endColumn - column + 1, lane)
+                    val startsInBar = (week * 7 + column) == from && rawStart >= first
+                    val endsInBar = (week * 7 + endColumn) == to && rawEnd <= last
+                    bars += CalendarBar(event, week, column, endColumn - column + 1, lane, startsInBar, endsInBar)
                 }
             }
         return bars
