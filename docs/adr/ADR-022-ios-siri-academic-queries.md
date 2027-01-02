@@ -10,7 +10,7 @@ iOS 16 이상 메인 앱에서 `AppShortcutsProvider` 6개 인텐트와 정적 S
 명확한 한국어 title, description과 앱 이름을 포함한 여러 호출 문구를 등록하고, `INAlternativeAppNames`로 `KLAS+`의 한국어 발음 변형(`클라스 플러스`, `클라스`, `클래스 플러스`)을 함께 등록한다. [유연한 문구 매칭](https://developer.apple.com/videos/play/wwdc2023/10102/)은 OS·기기·언어의 영향을 받으며 [등록 문구 규칙](https://developer.apple.com/videos/play/wwdc2025/244/)을 따른다.
 
 ### 2. Apple Intelligence 캘린더 스키마 색인 (iOS 27.0+ 정식 API)
-iOS 27.0 이상에서는 Apple 공식 `.calendar` Assistant Schema(`@AppEntity(schema: .calendar.calendar)`, `@AppEntity(schema: .calendar.event)`, `@AppIntent(schema: .system.open)`)와 `IndexedEntity`를 구현해 시간표 수업과 학교 학사일정을 기기 내 CoreSpotlight에 색인한다.
+Apple Intelligence를 사용할 수 있고 iOS 27.0 이상이면 Apple 공식 `.calendar` Assistant Schema(`@AppEntity(schema: .calendar.calendar)`, `@AppEntity(schema: .calendar.event)`, `@AppIntent(schema: .system.open)`)와 `IndexedEntity`를 구현해 시간표 수업과 학교 학사일정을 기기 내 CoreSpotlight에 색인한다.
 
 - **EventKit(Apple 기본 캘린더 앱)에 기록하지 않으며 캘린더 권한을 요청하지 않는다.** KLAS+ 전용 보호 인덱스(`CSSearchableIndex(name: "com.icecream.kwklasplus.academic", protectionClass: .complete)`)에만 저장한다.
 - **`hideInSpotlight = true`를 적용해 Spotlight 검색창에 수업·학사일정이 직접 노출되지 않도록 숨기고**, Siri와 Apple Intelligence 개인 맥락 조회(예: `"내일 첫 수업 15분 전에 알람 맞춰줘"`, `"기말고사 언제야?"`) 용도로만 제공한다.
@@ -20,9 +20,9 @@ iOS 27.0 이상에서는 Apple 공식 `.calendar` Assistant Schema(`@AppEntity(s
 ### 3. 설정·잠금·안내 정책
 설치별 기본 켜짐. WebView 설정과 iOS 로그인 후 기능 제안이 하나의 네이티브 설정(`siri_academic_enabled_v1`)을 공유한다. 앱 PIN과 독립적으로 허용하되 [기기 잠금 해제](https://developer.apple.com/documentation/appintents/intentauthenticationpolicy/requireslocaldeviceauthentication)와 `.complete` 파일/인덱스 보호를 요구한다. 앱 잠금 중에도 내용이 화면·음성·연결 기기 및 자동화에 노출될 수 있음을 두 곳에 표시한다.
 
-설정이 켜져 있으면 WebView 설명의 ‘더 알아보기’에서 SETTINGS 전용 `openSiriGuide()`로 같은 시트를 사용 안내 제목으로 다시 연다. 설정 저장과 색인 갱신은 하지 않는다. iOS 27 이상에서는 앱 이름을 생략한 예시와 인식 실패 시 대안을 함께 제시하고 이전 버전에서는 앱 이름을 포함한 등록 문구를 쓴다.
+설정이 켜져 있으면 WebView 설명의 ‘더 알아보기’에서 SETTINGS 전용 `openSiriGuide()`로 같은 시트를 사용 안내 제목으로 다시 연다. 설정 저장과 색인 갱신은 하지 않는다. Apple Intelligence와 캘린더 스키마를 모두 사용할 수 있으면 앱 이름을 생략한 예시와 인식 실패 시 대안을 함께 제시하고 그 외에는 앱 이름을 포함한 등록 문구를 쓴다.
 
-명시적 OFF→ON에서만 검정 배경과 다색 빛 효과가 있는 네이티브 완료 시트를 띄운다. iOS 27.0 이상은 `"Apple Intelligence와 Siri로..."`, iOS 26 이하는 `"Siri와 단축어로..."`로 안내한다. 이는 KLAS+의 접근 허용을 뜻하며 시스템의 Apple Intelligence 활성화나 지원을 보증하지 않는다. 끄면 기존 단축어에서도 즉시 접근을 거부하고 CoreSpotlight 색인과 할 일 캐시를 즉시 삭제한다. 이미 시스템으로 전달한 응답은 회수할 수 없으며 위젯은 독립적으로 유지한다.
+명시적 OFF→ON에서만 검정 배경과 다색 빛 효과가 있는 네이티브 완료 시트를 띄운다. iOS 26 이상에서 `SystemLanguageModel.default.availability`가 `.available`이면 `"Apple Intelligence와 Siri로..."`, 미지원·비활성·모델 준비 중 등 나머지 상태에서는 `"Siri와 단축어로..."`로 안내한다. 이는 KLAS+의 접근 허용을 뜻하며 시스템의 Apple Intelligence 활성화나 지원을 보증하지 않는다. 끄면 기존 단축어에서도 즉시 접근을 거부하고 CoreSpotlight 색인과 할 일 캐시를 즉시 삭제한다. 이미 시스템으로 전달한 응답은 회수할 수 없으며 위젯은 독립적으로 유지한다.
 
 ## 데이터와 계약
 

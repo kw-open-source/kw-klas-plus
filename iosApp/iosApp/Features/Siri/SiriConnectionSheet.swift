@@ -1,4 +1,23 @@
+import FoundationModels
 import SwiftUI
+
+enum SiriAcademicAvailability {
+    static var intelligenceAvailable: Bool {
+        guard #available(iOS 26.0, *) else { return false }
+        return isAvailable(SystemLanguageModel.default.availability)
+    }
+
+    @available(iOS 26.0, *)
+    static func isAvailable(_ availability: SystemLanguageModel.Availability) -> Bool {
+        if case .available = availability { return true }
+        return false
+    }
+
+    static var calendarContextAvailable: Bool {
+        guard #available(iOS 27.0, *) else { return false }
+        return intelligenceAvailable
+    }
+}
 
 struct SiriConnectionSheet: View {
     enum Mode: Identifiable {
@@ -13,11 +32,6 @@ struct SiriConnectionSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var start = Date.now
 
-    private var supportsCalendarContext: Bool {
-        if #available(iOS 27.0, *) { return true }
-        return false
-    }
-
     static func examples(calendarContext: Bool) -> [String] {
         if calendarContext {
             return ["Siri야, 다음 수업 뭐야?", "Siri야, 기말고사 언제야?", "Siri야, 클라스 플러스에서 남은 할 일 알려줘"]
@@ -30,7 +44,8 @@ struct SiriConnectionSheet: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
+        let supportsCalendarContext = SiriAcademicAvailability.calendarContextAvailable
+        return GeometryReader { geometry in
         ScrollView {
             VStack(spacing: 0) {
                 TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { clock in
@@ -46,7 +61,7 @@ struct SiriConnectionSheet: View {
                         .font(.title.bold())
                         .tracking(-0.7)
                         .accessibilityAddTraits(.isHeader)
-                    Text(supportsCalendarContext
+                    Text(SiriAcademicAvailability.intelligenceAvailable
                          ? "Apple Intelligence와 Siri로 시간표, 학사일정, 할 일을 확인해 보세요."
                          : "Siri와 단축어로 시간표, 학사일정, 할 일을 확인해 보세요.")
                         .font(.body)

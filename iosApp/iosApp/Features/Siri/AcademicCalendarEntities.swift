@@ -162,6 +162,7 @@ struct AcademicCalendarQuery: EnumerableEntityQuery {
     @MainActor
     private func allCalendars() -> [AcademicCalendarEntity] {
         guard UIApplication.shared.isProtectedDataAvailable,
+              SiriAcademicAvailability.calendarContextAvailable,
               !AcademicSpotlightIndexer.shared.hasPendingPurge else {
             return []
         }
@@ -315,6 +316,7 @@ struct AcademicCalendarEventQuery: EnumerableEntityQuery, IndexedEntityQuery {
     @MainActor
     private func loadAll() -> [AcademicCalendarEventEntity] {
         guard UIApplication.shared.isProtectedDataAvailable,
+              SiriAcademicAvailability.calendarContextAvailable,
               !AcademicSpotlightIndexer.shared.hasPendingPurge else {
             return []
         }
@@ -368,7 +370,7 @@ struct AcademicIndexContextSnapshot: Equatable, Sendable {
         owner = source.owner
         term = source.term
         generation = source.generation
-        enabled = source.enabled
+        enabled = source.enabled && SiriAcademicAvailability.calendarContextAvailable
         isDemo = source.isDemo
     }
 }

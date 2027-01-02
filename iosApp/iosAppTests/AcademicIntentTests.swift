@@ -1,10 +1,19 @@
 import AppIntents
+import FoundationModels
 import SwiftUI
 import Shared
 import XCTest
 @testable import kw_klas_plus
 
 final class AcademicIntentTests: XCTestCase {
+    func testSiriIntelligenceAvailability() {
+        guard #available(iOS 26.0, *) else { return }
+        XCTAssertTrue(SiriAcademicAvailability.isAvailable(.available))
+        XCTAssertFalse(SiriAcademicAvailability.isAvailable(.unavailable(.deviceNotEligible)))
+        XCTAssertFalse(SiriAcademicAvailability.isAvailable(.unavailable(.appleIntelligenceNotEnabled)))
+        XCTAssertFalse(SiriAcademicAvailability.isAvailable(.unavailable(.modelNotReady)))
+    }
+
     @MainActor
     func testSiriGuidePhrases() {
         let classic = SiriConnectionSheet.examples(calendarContext: false)
