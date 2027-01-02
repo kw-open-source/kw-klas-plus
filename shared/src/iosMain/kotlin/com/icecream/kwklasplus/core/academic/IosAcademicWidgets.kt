@@ -253,8 +253,7 @@ class IosAcademicWidgets(
         formatter.locale = NSLocale(localeIdentifier = "en_US_POSIX")
         formatter.timeZone = NSTimeZone.localTimeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        val count = monthsCount.coerceAtLeast(1)
-        return (0 until count).map { offset ->
+        return AcademicWidgetPolicy.calendarMonthOffsets(monthsCount).map { offset ->
             val start = calendar.dateByAddingUnit(NSCalendarUnitMonth, offset.toLong(), baseStart, 0u) ?: baseStart
             val next = calendar.dateByAddingUnit(NSCalendarUnitMonth, 1, start, 0u) ?: start
             val end = calendar.dateByAddingUnit(NSCalendarUnitDay, -1, next, 0u) ?: start

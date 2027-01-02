@@ -205,9 +205,9 @@ class AcademicWidgetRuntime(private val context: Context) {
                 val token = dependencies.secureStore.read(SecureKey.SESSION_TOKEN)
                 val ua = KlasUserAgent.fromPlatform(WebSettings.getDefaultUserAgent(context))
                 val needsMultiMonth = force || DdayWidgets.hasAny(context)
-                val monthsCount = if (needsMultiMonth) 6L else 1L
-                val monthRanges = (0L until monthsCount).map { offset ->
-                    val ym = month.plusMonths(offset)
+                val monthsCount = if (needsMultiMonth) 6 else 1
+                val monthRanges = AcademicWidgetPolicy.calendarMonthOffsets(monthsCount).map { offset ->
+                    val ym = month.plusMonths(offset.toLong())
                     ym.atDay(1).toString() to ym.atEndOfMonth().toString()
                 }
                 val result = dependencies.calendarSync.syncMonths(credential, token, ua, monthRanges)

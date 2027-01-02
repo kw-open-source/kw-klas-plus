@@ -48,14 +48,16 @@ class CalendarSyncUseCase(
             monthRanges.drop(1).map { (start, end) ->
                 async {
                     when (val res = repository.fetch(activeToken, ua, start, end)) {
-                        is CalendarResult.Success -> res.events
+                        is CalendarResult.Success -> if (start < primaryStart) {
+                            res.events.filter { it.start.take(10) <= primaryEnd && it.end.take(10) >= primaryStart }
+                        } else res.events
                         else -> emptyList()
                     }
                 }
             }.awaitAll().flatten()
         }
         val merged = (primaryResult.events + extraEvents)
-            .distinctBy { it.id }
+            .distinctBy { listOf(it.kind, it.id, it.start, it.end) }
             .sortedWith(compareBy({ it.start }, { it.end }, { it.id }))
         return CalendarSyncResult.Success(merged)
     }

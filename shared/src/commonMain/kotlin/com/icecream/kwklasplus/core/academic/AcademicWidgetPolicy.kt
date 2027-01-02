@@ -12,6 +12,9 @@ data class CalendarBar(
 )
 
 object AcademicWidgetPolicy {
+    fun calendarMonthOffsets(monthsCount: Int): List<Int> =
+        (0 until monthsCount.coerceAtLeast(1)).toList() + (-1)
+
     fun weekdays(entries: List<TimetableEntry>) = entries.filter { it.day in 0..4 }
 
     fun weekends(entries: List<TimetableEntry>) = entries.filter { it.day in 5..6 }
